@@ -45,34 +45,39 @@ extension View {
 }
 
 private struct ToastHost: View {
+    @Environment(\.theme) var theme
     @Environment(\.controlActiveState) private var activeState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var toasts = Toasts.shared
 
     var body: some View {
+        let length = theme.density.length
         ZStack {
             if activeState == .key, let toast = toasts.current {
-                HStack(spacing: 8) {
+                HStack(spacing: length(Metrics.space8)) {
                     Image(systemName: toast.systemImage)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(theme.palette.secondaryInk)
                     Text(toast.title)
-                        .font(.callout.weight(.medium))
+                        .foregroundStyle(theme.palette.ink)
+                        .font(theme.type.font(.body, standardStyle: .callout, standardWeight: .medium))
                         .lineLimit(1)
                 }
-                .padding(.horizontal, 16)
-                .frame(height: 36)
-                .background(.regularMaterial, in: .capsule)
-                .overlay(Capsule().strokeBorder(Color.hairline))
-                .shadow(color: .black.opacity(0.14), radius: 16, y: 6)
+                .padding(.horizontal, length(Metrics.space16))
+                .frame(height: length(Metrics.nestedRowHeight))
+                .floatingSurface(Capsule(), shadow: 16)
                 .id(toast.id)
-                .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 10)).combined(with: .scale(scale: reduceMotion ? 1 : 0.96)))
+                .transition(
+                    .opacity.combined(with: .offset(y: reduceMotion ? 0 : length(Metrics.space10))).combined(with: .scale(scale: reduceMotion ? 1 : 0.96))
+                )
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.updatesFrequently)
                 .onAppear { AccessibilityNotification.Announcement(toast.title).post() }
             }
         }
-        .padding(.bottom, 28)
-        .animation(reduceMotion ? .easeOut(duration: 0.1) : .spring(duration: 0.3, bounce: 0), value: toasts.current)
+        .padding(.bottom, length(Metrics.space28))
+        .animation(
+            reduceMotion ? .easeOut(duration: theme.motion.hover * (5 / 6)) : .spring(duration: theme.motion.fold * 1.5, bounce: 0), value: toasts.current
+        )
         .allowsHitTesting(false)
     }
 }

@@ -70,6 +70,48 @@ struct ControlsTests {
         #expect(try size(CapsuleTabs(Text(verbatim: "View"), options: options, selection: .constant(0), size: height)).height == height)
     }
 
+    @Test func tabWidthsShareTheViewportAfterSpacing() {
+        typealias Strip = TabStrip<Int, EmptyView>
+        #expect(Strip.tabWidth(available: 500, count: 0, spacing: 4) == 0)
+        #expect(Strip.tabWidth(available: 800, count: 1, spacing: 4) == 220)
+        #expect(Strip.tabWidth(available: 508, count: 3, spacing: 5) == 166)
+        #expect(Strip.tabWidth(available: 100, count: 3, spacing: 4) == 120)
+    }
+
+    @Test func capsuleTabsRenderCountsIncludingZero() throws {
+        let title = Text(verbatim: "Open")
+        func width(_ count: Int?) throws -> CGFloat {
+            try size(CapsuleTabs(options: [(0, title, count)], selection: .constant(0))).width
+        }
+        let plain = try size(CapsuleTabs(options: [(0, title)], selection: .constant(0))).width
+        #expect(try width(nil) == plain)
+        #expect(try width(0) > plain)
+        #expect(try width(12) > width(0))
+        #expect(try width(12) == width(88))
+    }
+
+    @Test(arguments: Theme.Density.allCases)
+    func explicitDimensionsStayFixedAcrossDensities(density: Theme.Density) throws {
+        var theme = Theme.standard
+        theme.density = density
+        let search = CapsuleSearchField(prompt: "Find", text: .constant(""), width: Metrics.searchWidth)
+        let chart = SampleChart(series: [], height: 96) { _ in "" }
+        #expect(try size(search.theme(theme)).width == Metrics.searchWidth)
+        #expect(try size(chart.frame(width: 240).theme(theme)).height == 96)
+        let defaultSearch = CapsuleSearchField(prompt: "Find", text: .constant(""))
+        let defaultChart = SampleChart(series: []) { _ in "" }
+        #expect(try size(defaultSearch.theme(theme)).width == density.length(Metrics.searchWidth))
+        #expect(try size(defaultChart.frame(width: 240).theme(theme)).height == density.length(96))
+    }
+
+    @Test(arguments: Theme.Density.allCases)
+    func windowHeaderReservesTheTrafficLightsAtEveryDensity(density: Theme.Density) throws {
+        let header = PageHeader(title: "Page").fixedSize().theme { $0.density = density }
+        let pageWidth = try size(header).width
+        let windowWidth = try size(header.environment(\.detailInWindow, true)).width
+        #expect(windowWidth - pageWidth == Metrics.windowHeaderInset - density.length(Metrics.pageInset))
+    }
+
     private func size<Content: View>(_ content: Content) throws -> CGSize {
         try #require(ImageRenderer(content: content).nsImage).size
     }

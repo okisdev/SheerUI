@@ -25,9 +25,11 @@ public struct SidebarWidth: Sendable, Equatable {
 
 /// A window with a sidebar on the window's material beside content on an inset sheet. A resizable sidebar is dragged by its edge and returns to its ideal width on a double click.
 public struct SidebarWindow<Sidebar: View, Content: View>: View {
+    @Environment(\.theme) private var theme
     private let sidebarWidth: SidebarWidth
     private let minimumSize: CGSize
     private let sidebar: Sidebar
+    private let titleBar: AnyView?
     private let content: Content
     @SceneStorage("SheerUI.SidebarWindow.width") private var storedWidth: Double = 0
 
@@ -35,9 +37,17 @@ public struct SidebarWindow<Sidebar: View, Content: View>: View {
         sidebarWidth: SidebarWidth = .fixed, minimumSize: CGSize = CGSize(width: 860, height: 560), @ViewBuilder sidebar: () -> Sidebar,
         @ViewBuilder content: () -> Content
     ) {
+        self.init(sidebarWidth: sidebarWidth, minimumSize: minimumSize, sidebar: sidebar, titleBar: { EmptyView() }, content: content)
+    }
+
+    public init<TitleBar: View>(
+        sidebarWidth: SidebarWidth = .fixed, minimumSize: CGSize = CGSize(width: 860, height: 560), @ViewBuilder sidebar: () -> Sidebar,
+        @ViewBuilder titleBar: () -> TitleBar, @ViewBuilder content: () -> Content
+    ) {
         self.sidebarWidth = sidebarWidth
         self.minimumSize = minimumSize
         self.sidebar = sidebar()
+        self.titleBar = TitleBar.self == EmptyView.self ? nil : AnyView(titleBar())
         self.content = content()
     }
 
@@ -48,15 +58,13 @@ public struct SidebarWindow<Sidebar: View, Content: View>: View {
     public var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
-                Color.clear
-                    .frame(height: Metrics.sidebarTop - 6)
-                    .contentShape(.rect)
-                    .gesture(WindowDragGesture())
-                    .allowsWindowActivationEvents(true)
+                WindowDragArea()
+                    .frame(height: Metrics.titlebarHeight)
                 sidebar
                     .frame(maxHeight: .infinity, alignment: .top)
             }
             .frame(width: width)
+            .environment(\.sidebarHeaderCenter, theme.density.length(Metrics.barPadding) + theme.density.length(Metrics.headerHeight) / 2)
             .overlay(alignment: .trailing) {
                 if sidebarWidth.range != nil {
                     SidebarResizeHandle(
@@ -66,10 +74,20 @@ public struct SidebarWindow<Sidebar: View, Content: View>: View {
                 }
             }
             .zIndex(1)
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .sheetSurface()
+            VStack(spacing: 0) {
+                if let titleBar {
+                    FloatingGroup { titleBar }
+                        .environment(\.onFloatingBar, true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(height: Metrics.titlebarHeight)
+                        .background { WindowDragArea() }
+                }
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .modifier(SheetSurface(insetTop: titleBar == nil))
+            }
         }
+        .defaultTextRole(.body, theme: theme)
         .windowChromeBackground()
         .ignoresSafeArea()
         .windowChrome()
@@ -79,8 +97,19 @@ public struct SidebarWindow<Sidebar: View, Content: View>: View {
     }
 }
 
+struct WindowDragArea: View {
+    var body: some View {
+        Color.clear
+            .contentShape(.rect)
+            .gesture(WindowDragGesture())
+            .allowsWindowActivationEvents(true)
+            .accessibilityHidden(true)
+    }
+}
+
 /// The edge between the sidebar and the sheet: a column resize pointer across its whole height, and a short grabber that fades in only while the pointer is on it or it is being dragged.
 private struct SidebarResizeHandle: View {
+    @Environment(\.theme) var theme
     let width: CGFloat
     let resize: (CGFloat) -> Void
     let reset: () -> Void
@@ -91,16 +120,16 @@ private struct SidebarResizeHandle: View {
     var body: some View {
         let dragging = startWidth != nil
         Capsule()
-            .fill(.secondary.opacity(dragging ? 0.6 : 0.35))
-            .frame(width: 3, height: 32)
+            .fill(theme.palette.secondaryInk.opacity(dragging ? 0.6 : 0.35))
+            .frame(width: theme.density.length(Metrics.space3), height: theme.density.length(Metrics.sidebarRowHeight))
             .opacity(hovering || dragging ? 1 : 0)
-            .frame(width: Metrics.sheetInset)
+            .frame(width: theme.density.length(Metrics.sheetInset))
             .frame(maxHeight: .infinity)
             .contentShape(.rect)
-            .offset(x: Metrics.sheetInset / 2)
+            .offset(x: theme.density.length(Metrics.sheetInset) / 2)
             .pointerStyle(.columnResize)
             .onHover { hovering = $0 }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering || dragging)
+            .animation(theme.motion.easeOut(theme.motion.hover, reduceMotion: reduceMotion), value: hovering || dragging)
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged { value in
@@ -144,15 +173,23 @@ public struct WindowMaterial: NSViewRepresentable {
 extension View {
     /// The window's chrome: its translucent material under a light veil, so the desktop only tints the sidebar instead of darkening it.
     public func windowChromeBackground() -> some View {
-        background {
+        modifier(WindowBackground())
+    }
+}
+
+private struct WindowBackground: ViewModifier {
+    @Environment(\.theme) var theme
+    func body(content: Content) -> some View {
+        content.background {
             WindowMaterial()
                 .overlay(
-                    Color(
-                        nsColor: NSColor(name: nil) { appearance in
-                            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-                                ? NSColor.windowBackgroundColor.withAlphaComponent(0.45)
-                                : NSColor.white.withAlphaComponent(0.62)
-                        })
+                    theme.palette.sheet == Theme.standard.palette.sheet
+                        ? Color(
+                            nsColor: NSColor(name: nil) { appearance in
+                                appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                                    ? NSColor.windowBackgroundColor.withAlphaComponent(0.45)
+                                    : NSColor.white.withAlphaComponent(0.62)
+                            }) : theme.palette.sheet.opacity(0.62)
                 )
                 .ignoresSafeArea()
         }
@@ -249,7 +286,7 @@ private struct WindowChrome: NSViewRepresentable {
             placing = true
             defer { placing = false }
             watchControls()
-            let height = Metrics.sidebarTop - 6
+            let height = Metrics.titlebarHeight
             var frame = container.frame
             frame.size.height = height
             frame.origin.y = window.frame.height - height
@@ -272,10 +309,18 @@ private struct WindowChrome: NSViewRepresentable {
 extension View {
     /// Sets a page on the sheet: the bright rounded surface inset from the window's edges.
     public func sheetSurface() -> some View {
-        self
-            .background(.sheet, in: .rect(cornerRadius: Metrics.sheetRadius, style: .continuous))
-            .clipShape(.rect(cornerRadius: Metrics.sheetRadius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Metrics.sheetRadius, style: .continuous).strokeBorder(.hairline))
-            .padding([.top, .trailing, .bottom], Metrics.sheetInset)
+        modifier(SheetSurface())
+    }
+}
+
+private struct SheetSurface: ViewModifier {
+    @Environment(\.theme) var theme
+    var insetTop = true
+    func body(content: Content) -> some View {
+        content
+            .background(theme.palette.sheet, in: .rect(cornerRadius: theme.radius.sheet, style: .continuous))
+            .clipShape(.rect(cornerRadius: theme.radius.sheet, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: theme.radius.sheet, style: .continuous).strokeBorder(theme.palette.hairline))
+            .padding(insetTop ? [.top, .trailing, .bottom] : [.trailing, .bottom], theme.density.length(Metrics.sheetInset))
     }
 }

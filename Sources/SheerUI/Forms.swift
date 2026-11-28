@@ -2,10 +2,13 @@ import AppKit
 import SwiftUI
 
 public struct CardsFormStyle: FormStyle {
+    @Environment(\.theme) private var theme
     public init() {}
 
     public func makeBody(configuration: Configuration) -> some View {
         CardsFormBody(content: configuration.content)
+            .textRole(.body)
+            .foregroundStyle(theme.palette.ink)
             .scrollContentBackground(.hidden)
             .labelStyle(SettingsLabelStyle())
             .labeledContentStyle(SettingsRowStyle())
@@ -20,6 +23,7 @@ extension EnvironmentValues {
 }
 
 private struct CardsFormBody: View {
+    @Environment(\.theme) var theme
     let content: FormStyleConfiguration.Content
     @Environment(\.cardsFormEmbedded) private var embedded
 
@@ -29,20 +33,20 @@ private struct CardsFormBody: View {
         } else {
             ScrollView {
                 sections
-                    .padding(.top, 8)
-                    .padding(.bottom, 24)
+                    .padding(.top, theme.density.length(Metrics.space8))
+                    .padding(.bottom, theme.density.length(Metrics.space24))
             }
         }
     }
 
     private var sections: some View {
-        VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+        VStack(alignment: .leading, spacing: theme.density.length(Metrics.sectionSpacing)) {
             ForEach(sections: content) { section in
                 SettingsSection(section: section)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Metrics.pageInset)
+        .padding(.horizontal, theme.density.length(Metrics.pageInset))
     }
 }
 
@@ -51,37 +55,45 @@ extension FormStyle where Self == CardsFormStyle {
 }
 
 public struct SettingsNotice<Action: View>: View {
+    @Environment(\.theme) private var theme
     let text: Text
     var systemImage = "arrow.clockwise.circle.fill"
-    var tint: Color = .orange
+    var tint: Color?
     @ViewBuilder let action: Action
 
     public init(text: Text, systemImage: String = "arrow.clockwise.circle.fill", tint: Color = .orange, @ViewBuilder action: () -> Action) {
+        self.init(text: text, systemImage: systemImage, action: action)
+        self.tint = tint
+    }
+
+    public init(text: Text, systemImage: String = "arrow.clockwise.circle.fill", @ViewBuilder action: () -> Action) {
         self.text = text
         self.systemImage = systemImage
-        self.tint = tint
         self.action = action()
     }
 
     public var body: some View {
-        HStack(spacing: 10) {
+        let tint = tint ?? theme.palette.warning
+        HStack(spacing: theme.density.length(Metrics.space10)) {
             Image(systemName: systemImage)
                 .foregroundStyle(tint)
                 .accessibilityHidden(true)
             text
-                .font(.callout)
+                .font(theme.type.font(.body, standardStyle: .callout))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             action
-                .controlSize(.small)
+                .controlSize(theme.density.controlSize(.small))
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(tint.opacity(0.12), in: .rect(cornerRadius: 10))
+        .padding(.horizontal, theme.density.length(Metrics.space12))
+        .padding(.vertical, theme.density.length(Metrics.space10))
+        .foregroundStyle(theme.palette.ink)
+        .background(tint.opacity(0.12), in: .rect(cornerRadius: theme.radius.row))
     }
 }
 
 public struct SettingsSliderRow: View {
+    @Environment(\.theme) private var theme
     let title: Text
     let systemImage: String
     let valueText: String
@@ -109,8 +121,8 @@ public struct SettingsSliderRow: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
+        VStack(alignment: .leading, spacing: theme.density.length(Metrics.space12)) {
+            HStack(spacing: theme.density.length(Metrics.space8)) {
                 Label {
                     title
                 } icon: {
@@ -119,46 +131,67 @@ public struct SettingsSliderRow: View {
                 Spacer()
                 Text(valueText)
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(theme.palette.secondaryInk)
             }
             Slider(value: $value, in: range) { editing in
                 if !editing { onCommit() }
             }
             .accessibilityLabel(title)
+            .modifier(FormControlStyle())
         }
+        .textRole(.body)
+        .foregroundStyle(theme.palette.ink)
+    }
+}
+
+private extension Theme.Density {
+    func controlSize(_ standard: ControlSize) -> ControlSize {
+        let sizes = ControlSize.allCases
+        guard self != .regular, let index = sizes.firstIndex(of: standard) else { return standard }
+        return sizes[self == .compact ? max(0, index - 1) : min(sizes.count - 1, index + 1)]
+    }
+}
+
+private struct FormControlStyle: ViewModifier {
+    @Environment(\.theme) var theme
+    @ViewBuilder func body(content: Content) -> some View {
+        let control = content.transformEnvironment(\.controlSize) { $0 = theme.density.controlSize($0) }
+        if let accent = theme.palette.accent { control.tint(accent) } else { control }
     }
 }
 
 private struct SettingsSection: View {
+    @Environment(\.theme) var theme
     let section: SectionConfiguration
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let length = theme.density.length
+        VStack(alignment: .leading, spacing: length(Metrics.space8)) {
             if !section.header.isEmpty {
                 section.header
-                    .font(.sectionLabel)
-                    .foregroundStyle(.primary)
+                    .font(theme.type.sectionFont)
+                    .foregroundStyle(theme.palette.ink)
                     .accessibilityAddTraits(.isHeader)
             }
             if !section.content.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(section.content.enumerated()), id: \.offset) { index, row in
                         row
-                            .padding(.vertical, 7)
-                            .frame(maxWidth: .infinity, minHeight: Metrics.rowHeight + 6, alignment: .leading)
+                            .padding(.vertical, length(Metrics.space7))
+                            .frame(maxWidth: .infinity, minHeight: length(Metrics.formRowHeight), alignment: .leading)
                         if index < section.content.count - 1 {
-                            Rectangle().fill(.hairline).frame(height: 1)
+                            Rectangle().fill(theme.palette.hairline).frame(height: 1)
                         }
                     }
                 }
-                .padding(.horizontal, Metrics.cardInset)
-                .padding(.vertical, 2)
-                .background(.groupFill, in: .rect(cornerRadius: Metrics.groupRadius, style: .continuous))
+                .padding(.horizontal, length(Metrics.cardInset))
+                .padding(.vertical, length(Metrics.space2))
+                .background(theme.palette.group, in: .rect(cornerRadius: theme.radius.group, style: .continuous))
             }
             if !section.footer.isEmpty {
                 section.footer
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .font(theme.type.font(.body, standardStyle: .callout))
+                    .foregroundStyle(theme.palette.secondaryInk)
             }
         }
     }
@@ -166,23 +199,25 @@ private struct SettingsSection: View {
 
 /// SF Symbols differ in width, so every icon gets the same column to keep titles aligned.
 private struct SettingsLabelStyle: LabelStyle {
+    @Environment(\.theme) var theme
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: theme.density.length(Metrics.space10)) {
             configuration.icon
-                .foregroundStyle(.secondary)
-                .frame(width: 22)
+                .foregroundStyle(theme.palette.secondaryInk)
+                .frame(width: theme.density.length(Metrics.settingsIcon))
             configuration.title
         }
     }
 }
 
 private struct SettingsRowStyle: LabeledContentStyle {
+    @Environment(\.theme) var theme
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: theme.density.length(Metrics.space12)) {
             configuration.label
                 .frame(maxWidth: .infinity, alignment: .leading)
             configuration.content
-                .foregroundStyle(.secondary)
+                .foregroundStyle(theme.palette.secondaryInk)
         }
     }
 }
@@ -193,6 +228,7 @@ private struct SettingsToggleStyle: ToggleStyle {
             Toggle(isOn: configuration.$isOn) {}
                 .labelsHidden()
                 .toggleStyle(.switch)
+                .modifier(FormControlStyle())
         } label: {
             configuration.label
         }
@@ -201,6 +237,7 @@ private struct SettingsToggleStyle: ToggleStyle {
 
 /// A row of an Info tab: the label, then a value that copies itself when clicked.
 public struct InfoRow: View {
+    @Environment(\.theme) private var theme
     let label: Text
     let value: String
     var monospaced = false
@@ -221,7 +258,8 @@ public struct InfoRow: View {
                 Clipboard.copy(value)
             } label: {
                 Text(value)
-                    .font(monospaced ? .body.monospaced() : .body)
+                    .textRole(.body)
+                    .monospaced(monospaced)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
@@ -230,12 +268,15 @@ public struct InfoRow: View {
             .help(String(localized: "Copy", bundle: .module))
         } label: {
             label
+                .textRole(.body)
+                .foregroundStyle(theme.palette.ink)
         }
     }
 }
 
 /// A key and value table inside an Info tab, such as labels, environment or mounts.
 public struct KeyValueTable: View {
+    @Environment(\.theme) private var theme
     let keyTitle: Text
     let valueTitle: Text
     let pairs: [(key: String, value: String)]
@@ -251,20 +292,22 @@ public struct KeyValueTable: View {
     }
 
     public var body: some View {
-        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
+        Grid(alignment: .leading, horizontalSpacing: theme.density.length(Metrics.space16), verticalSpacing: theme.density.length(Metrics.space6)) {
             GridRow {
                 keyTitle
                 valueTitle
             }
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(.secondary)
+            .font(theme.type.font(.caption, standardStyle: .footnote, standardWeight: .semibold))
+            .foregroundStyle(theme.palette.secondaryInk)
             ForEach(Array(pairs.enumerated()), id: \.offset) { _, pair in
                 GridRow {
                     Text(pair.key).lineLimit(1).truncationMode(.middle)
-                    Text(pair.value).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Text(pair.value).foregroundStyle(theme.palette.secondaryInk).lineLimit(1).truncationMode(.middle)
                 }
                 .textSelection(.enabled)
             }
         }
+        .textRole(.body)
+        .foregroundStyle(theme.palette.ink)
     }
 }

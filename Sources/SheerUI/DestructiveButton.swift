@@ -2,6 +2,7 @@ import SwiftUI
 
 /// A command that loses data or work, for the last group of a menu after a separator: red, its title ending in an ellipsis because it always asks first. The action opens the caller's confirmation; it never performs the loss itself.
 public struct DestructiveButton: View {
+    @Environment(\.theme) private var theme
     let title: Text
     var systemImage: String?
     let action: () -> Void
@@ -20,13 +21,14 @@ public struct DestructiveButton: View {
         Button(role: .destructive, action: action) {
             if let systemImage {
                 Label {
-                    title.foregroundStyle(.red)
+                    title.foregroundStyle(theme.palette.danger)
                 } icon: {
-                    Image(systemName: systemImage).foregroundStyle(.red)
+                    Image(systemName: systemImage).foregroundStyle(theme.palette.danger)
                 }
             } else {
-                title.foregroundStyle(.red)
+                title.foregroundStyle(theme.palette.danger)
             }
         }
+        .textRole(.body)
     }
 }

@@ -1,6 +1,7 @@
 import SwiftUI
 
 public struct TabbedPage<Tab: Hashable, Content: View>: View {
+    @Environment(\.theme) private var theme
     let tabs: [(value: Tab, title: Text)]
     @Binding var selection: Tab
     @ViewBuilder let content: (Tab) -> Content
@@ -43,13 +44,15 @@ public struct TabbedPage<Tab: Hashable, Content: View>: View {
         .overlay(alignment: .topLeading) {
             if tabs.count > 1, !opened.contains(selection) {
                 CapsuleTabs(options: tabs, selection: $selection)
-                    .padding(.leading, Metrics.pageInset)
-                    .padding(.top, Metrics.pageTop + (Metrics.headerHeight - Metrics.control) / 2)
+                    .padding(.leading, theme.density.length(Metrics.pageInset))
+                    .padding(
+                        .top, theme.density.length(Metrics.pageTop) + (theme.density.length(Metrics.headerHeight) - theme.density.length(Metrics.control)) / 2
+                    )
                     .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selection)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: opened)
+        .animation(theme.motion.easeOut(theme.motion.fold * 0.8, reduceMotion: reduceMotion), value: selection)
+        .animation(theme.motion.easeOut(theme.motion.fold, reduceMotion: reduceMotion), value: opened)
         .onAppear { visited.insert(selection) }
         .onChange(of: selection) { _, tab in visited.insert(tab) }
     }

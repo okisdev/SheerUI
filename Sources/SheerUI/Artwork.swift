@@ -26,11 +26,11 @@ public struct BrandMark: Hashable, Sendable {
     }
 
     /// The brand color, or the primary text color when the brand color would vanish on the sheet in this appearance.
-    func color(in scheme: ColorScheme) -> Color {
+    func color(in scheme: ColorScheme, ink: Color = .primary) -> Color {
         let red = Double((hex >> 16) & 0xFF) / 255, green = Double((hex >> 8) & 0xFF) / 255, blue = Double(hex & 0xFF) / 255
         let luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
         let vanishes = scheme == .dark ? luminance < 0.12 : luminance > 0.7
-        return vanishes ? .primary : Color(red: red, green: green, blue: blue)
+        return vanishes ? ink : Color(red: red, green: green, blue: blue)
     }
 
     @MainActor private static var images: [String: NSImage] = [:]
@@ -47,6 +47,7 @@ public struct BrandMark: Hashable, Sendable {
 
 /// An `Artwork` at one size, with an optional state dot on its trailing foot. Marks and symbols sit inside the frame the way the system's product icons do, so a column of mixed artwork lines up.
 public struct ArtworkView: View {
+    @Environment(\.theme) private var theme
     let artwork: Artwork
     var size: CGFloat
     var badge: Color?
@@ -60,12 +61,12 @@ public struct ArtworkView: View {
 
     public var body: some View {
         picture
-            .frame(width: size, height: size)
+            .frame(width: theme.density.dimension(size), height: theme.density.dimension(size))
             .overlay(alignment: .bottomTrailing) {
                 if let badge {
                     StateDot(color: badge)
-                        .background(Circle().fill(.sheet).padding(-2))
-                        .offset(x: 2, y: 1)
+                        .background(Circle().fill(theme.palette.sheet).padding(-theme.density.length(Metrics.space2)))
+                        .offset(x: theme.density.length(Metrics.space2), y: theme.density.length(Metrics.space1))
                 }
             }
             .accessibilityHidden(true)
@@ -89,12 +90,12 @@ public struct ArtworkView: View {
             Image(nsImage: mark.image)
                 .resizable()
                 .renderingMode(.template)
-                .foregroundStyle(mark.color(in: scheme))
-                .padding(size * 0.14)
+                .foregroundStyle(mark.color(in: scheme, ink: theme.palette.ink))
+                .padding(theme.density.dimension(size) * 0.14)
         case .symbol(let name):
             Image(systemName: name)
-                .font(.system(size: size * 0.56))
-                .foregroundStyle(.secondary)
+                .font(.system(size: theme.density.dimension(size) * 0.56))
+                .foregroundStyle(RowSecondaryInk())
         case .image(let url, let fallback):
             AsyncImage(url: url) { phase in
                 if let image = phase.image {

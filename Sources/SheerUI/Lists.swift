@@ -12,6 +12,8 @@ extension EnvironmentValues {
     @Entry var listRowDisclosure: Binding<Bool>?
     @Entry var listRowReservesDisclosure = false
     @Entry var listRowNested = false
+    @Entry fileprivate var selectedListRowID: AnyHashable?
+    @Entry fileprivate var listRowsUseAnyHashableIDs = false
 }
 
 /// Whether a page shows an opened row in place of its list, so a container holding the page can step its own chrome aside.
@@ -34,6 +36,7 @@ private struct DisclosurePresence: PreferenceKey {
 
 /// A page of rows on the sheet: its header (name, count, commands, search), then the rows. Opening a row replaces the list with that row's detail in place, and the name in the detail's header leads back; the list keeps its search and scroll underneath.
 public struct ListPage<Commands: View, Rows: View, Detail: View>: View {
+    @Environment(\.theme) private var theme
     var meta: Text?
     var search: Binding<String>?
     var searchPrompt: Text?
@@ -61,24 +64,24 @@ public struct ListPage<Commands: View, Rows: View, Detail: View>: View {
 
     public var body: some View {
         ZStack {
-            VStack(spacing: 10) {
-                PageHeader(title: title, meta: meta) {
-                    commands
-                    if let search {
-                        CapsuleSearchField(prompt: searchPrompt ?? Text(String(localized: "Search", bundle: .module)), text: search)
+            rows
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .floatingBar(spacing: theme.density.length(Metrics.barPadding)) {
+                    PageHeader(title: title, meta: meta) {
+                        commands
+                        if let search {
+                            CapsuleSearchField(prompt: searchPrompt ?? Text(String(localized: "Search", bundle: .module)), text: search)
+                        }
                     }
                 }
-                rows
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            }
-            .opacity(showsDetail ? 0 : 1)
-            .disabled(showsDetail)
-            .allowsHitTesting(!showsDetail)
-            .accessibilityHidden(showsDetail)
+                .opacity(showsDetail ? 0 : 1)
+                .disabled(showsDetail)
+                .allowsHitTesting(!showsDetail)
+                .accessibilityHidden(showsDetail)
             if showsDetail {
                 detail
                     .environment(\.detailBack, back)
-                    .transition(.opacity.combined(with: .offset(x: reduceMotion ? 0 : 12)))
+                    .transition(.opacity.combined(with: .offset(x: reduceMotion ? 0 : theme.density.length(Metrics.space12))))
                     .onExitCommand(perform: back)
                     .background {
                         Button(String(localized: "Back", bundle: .module), action: back)
@@ -89,7 +92,7 @@ public struct ListPage<Commands: View, Rows: View, Detail: View>: View {
                     }
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: showsDetail)
+        .animation(theme.motion.easeOut(theme.motion.fold, reduceMotion: reduceMotion), value: showsDetail)
         .preference(key: PageShowsDetail.self, value: showsDetail)
     }
 }
@@ -116,26 +119,96 @@ extension ListPage where Detail == EmptyView {
 
 /// The rows of a page: a scrolling column of groups whose text lines up with the header.
 public struct GroupedList<Content: View>: View {
+    @Environment(\.theme) private var theme
     @ViewBuilder let content: Content
 
     public init(@ViewBuilder content: () -> Content) {
         self.content = content()
     }
 
+    /// A list that moves a selection builds its groups up front, so the keyboard can scroll to a row in a group not yet on screen; the rows inside each group stay lazy.
+    private var selectable = false
+
     public var body: some View {
+        scroll {
+            if selectable {
+                VStack(alignment: .leading, spacing: theme.density.length(Metrics.space18)) { content }
+            } else {
+                LazyVStack(alignment: .leading, spacing: theme.density.length(Metrics.space18)) { content }
+            }
+        }
+    }
+
+    /// Moves through row IDs in display order. Mark the current row with `ListRow(selected:)` to scroll it into view and open it with Return.
+    /// For data driven groups, use each row's `Identifiable.id` in `selection` and `order`. Use `AnyHashable` to wrap IDs of different types.
+    public func selection<ID: Hashable>(_ selection: Binding<ID?>, order: [ID]) -> some View {
+        var list = self
+        list.selectable = true
+        return list.modifier(GroupedListSelection(selection: selection, order: order))
+    }
+
+    private func scroll(@ViewBuilder groups: () -> some View) -> some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 18) { content }
-                .padding(.horizontal, Metrics.pageInset)
-                .padding(.top, 4)
-                .padding(.bottom, 24)
+            groups()
+                .padding(.horizontal, theme.density.length(Metrics.pageInset))
+                .padding(.top, theme.density.length(Metrics.space4))
+                .padding(.bottom, theme.density.length(Metrics.space24))
         }
         .scrollContentBackground(.hidden)
         .scrollBounceBehavior(.basedOnSize)
+        .scrollEdgesUnderBars()
     }
 }
 
-/// A run of rows on a soft card, parted by inset hairlines, under an optional name with its count and at most one trailing command. Groups give a list its order without boxing every row.
+private struct SelectedRowActions: PreferenceKey {
+    let open: (() -> Void)?
+    let disclosure: Binding<Bool>?
+
+    static var defaultValue: Self? { nil }
+    static func reduce(value: inout Self?, nextValue: () -> Self?) { value = nextValue() ?? value }
+}
+
+private struct GroupedListSelection<ID: Hashable>: ViewModifier {
+    @Binding var selection: ID?
+    let order: [ID]
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content
+                .environment(\.selectedListRowID, selection.map { AnyHashable($0) })
+                .environment(\.listRowsUseAnyHashableIDs, ID.self == AnyHashable.self)
+                .backgroundPreferenceValue(SelectedRowActions.self) { actions in
+                    Color.clear
+                        .focusable()
+                        .focused($focused)
+                        .focusEffectDisabled()
+                        .onMoveCommand { direction in
+                            if let disclosure = actions?.disclosure, direction == .left || direction == .right {
+                                disclosure.wrappedValue = direction == .right
+                                return
+                            }
+                            let next = steppedSelection(from: selection, in: order, direction: direction)
+                            if selection != next { selection = next }
+                        }
+                        .onKeyPress(.return) {
+                            guard let selection, order.contains(selection), let open = actions?.open else { return .ignored }
+                            open()
+                            return .handled
+                        }
+                }
+                .transformPreference(SelectedRowActions.self) { $0 = nil }
+                .simultaneousGesture(TapGesture().onEnded { focused = true })
+                .onChange(of: selection, initial: true) { _, id in
+                    if let id { proxy.scrollTo(id) }
+                }
+        }
+    }
+}
+
+/// A group of rows under an optional title, count, and trailing command.
 public struct ListGroup<Trailing: View, Content: View>: View {
+    @Environment(\.theme) private var theme
     var title: Text?
     var count: Int?
     @ViewBuilder let trailing: Trailing
@@ -159,33 +232,31 @@ public struct ListGroup<Trailing: View, Content: View>: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let length = theme.density.length
+        VStack(alignment: .leading, spacing: length(Metrics.space8)) {
             if let title {
-                HStack(spacing: 6) {
-                    title.foregroundStyle(.primary)
-                    if let count { Text(count, format: .number).foregroundStyle(.tertiary).monospacedDigit() }
-                    Spacer(minLength: 8)
+                HStack(spacing: length(Metrics.space6)) {
+                    title.foregroundStyle(theme.palette.ink)
+                    if let count { Text(count, format: .number).foregroundStyle(theme.palette.tertiaryInk).monospacedDigit() }
+                    Spacer(minLength: length(Metrics.space8))
                     trailing
                 }
-                .font(.sectionLabel)
-                .frame(height: Metrics.rowControl)
+                .font(theme.type.sectionFont)
+                .frame(height: length(Metrics.rowControl))
                 .accessibilityAddTraits(.isHeader)
             }
             VStack(spacing: 0) {
                 Group(subviews: content) { rows in
-                    ForEach(rows.indices, id: \.self) { index in
-                        rows[index]
-                        if index < rows.count - 1 {
-                            Rectangle()
-                                .fill(.hairline)
-                                .frame(height: 1)
-                                .padding(.horizontal, 12)
+                    ForEach(rows) { row in
+                        row
+                        if row.id != rows.last?.id {
+                            ListRowSeparator()
                         }
                     }
                 }
             }
-            .padding(2)
-            .background(.groupFill, in: .rect(cornerRadius: Metrics.groupRadius, style: .continuous))
+            .padding(theme.groups == .card ? length(Metrics.space2) : 0)
+            .background(theme.groups == .card ? theme.palette.group : .clear, in: .rect(cornerRadius: theme.radius.group, style: .continuous))
             .environment(\.listRowReservesDisclosure, reservesDisclosure)
             .onPreferenceChange(DisclosurePresence.self) { reservesDisclosure = $0 }
         }
@@ -194,6 +265,7 @@ public struct ListGroup<Trailing: View, Content: View>: View {
 
 /// A row that holds rows of its own. A chevron at its leading edge turns as it opens; its children appear beneath it, indented so their dots line up with its title, in the compact row size along a guide line, so they read as part of it rather than as more of the list. Sibling rows in the same group keep the chevron's column so every dot stays on one line.
 public struct DisclosureRow<Row: View, Children: View>: View {
+    @Environment(\.theme) private var theme
     @Binding var isExpanded: Bool
     @State private var leading = StateDot.size
     let row: Row
@@ -207,29 +279,30 @@ public struct DisclosureRow<Row: View, Children: View>: View {
     }
 
     public var body: some View {
+        let length = theme.density.length
         VStack(alignment: .leading, spacing: 0) {
             row
-                .environment(\.listRowDisclosure, $isExpanded.animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0)))
+                .environment(\.listRowDisclosure, $isExpanded.animation(reduceMotion ? nil : .spring(duration: theme.motion.fold * 1.5, bounce: 0)))
                 .onPreferenceChange(ListRowLeading.self) { leading = $0 }
             if isExpanded {
                 VStack(alignment: .leading, spacing: 0) { children }
                     .environment(\.listRowDisclosure, nil)
                     .environment(\.listRowReservesDisclosure, false)
                     .environment(\.listRowNested, true)
-                    .padding(.leading, Metrics.disclosureColumn + 12 + leading + 12)
+                    .padding(.leading, length(Metrics.disclosureColumn) + theme.density.dimension(leading) + 2 * length(Metrics.space12))
                     .overlay(alignment: .topLeading) {
                         Rectangle()
-                            .fill(.hairline)
+                            .fill(theme.palette.hairline)
                             .frame(width: 1)
-                            .padding(.leading, 10 + Metrics.disclosureColumn / 2)
-                            .padding(.bottom, Metrics.nestedRowHeight / 2)
+                            .padding(.leading, length(Metrics.space10) + length(Metrics.disclosureColumn) / 2)
+                            .padding(.bottom, length(Metrics.nestedRowHeight) / 2)
                     }
-                    .padding(.bottom, 4)
+                    .padding(.bottom, length(Metrics.space4))
                     .transition(.opacity)
             }
         }
-        .background(isExpanded ? Color.primary.opacity(0.025) : .clear, in: .rect(cornerRadius: 10))
-        .clipShape(.rect(cornerRadius: 10))
+        .background(isExpanded ? theme.palette.group.opacity(0.025 / 0.035) : .clear, in: .rect(cornerRadius: theme.radius.row))
+        .clipShape(.rect(cornerRadius: theme.radius.row).inset(by: theme.groups == .plain ? -Metrics.space8 : 0))
         .preference(key: DisclosurePresence.self, value: true)
     }
 }
@@ -311,29 +384,56 @@ extension ListGroup where Trailing == EmptyView {
     }
 }
 
+private extension Identifiable {
+    var anyHashableID: AnyHashable { AnyHashable(id) }
+}
+
+private struct ListRowSeparator: View {
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        switch theme.groups {
+        case .card:
+            Rectangle()
+                .fill(theme.palette.hairline)
+                .frame(height: 1)
+                .padding(.horizontal, theme.density.length(Metrics.space12))
+        case .plain:
+            Color.clear.frame(height: Metrics.space2)
+        }
+    }
+}
+
 /// The rows of a data driven `ListGroup`. It parts its own rows, because a group that let the
 /// group part them would have to resolve every row to count them and would never stay lazy.
 public struct LazyRows<Data: RandomAccessCollection, Row: View>: View where Data.Element: Identifiable {
+    @Environment(\.listRowsUseAnyHashableIDs) private var useAnyHashableIDs
     let data: Data
     @ViewBuilder let row: (Data.Element) -> Row
 
     public var body: some View {
         LazyVStack(spacing: 0) {
-            ForEach(data) { element in
-                if element.id != data.first?.id {
-                    Rectangle()
-                        .fill(.hairline)
-                        .frame(height: 1)
-                        .padding(.horizontal, 12)
-                }
-                row(element)
+            if useAnyHashableIDs {
+                ForEach(data, id: \.anyHashableID, content: listRow)
+            } else {
+                ForEach(data, content: listRow)
             }
+        }
+    }
+
+    private func listRow(_ element: Data.Element) -> some View {
+        VStack(spacing: 0) {
+            if element.id != data.first?.id {
+                ListRowSeparator()
+            }
+            row(element)
         }
     }
 }
 
 /// One meta line where rows would be, such as when a search matches nothing.
 public struct EmptyLine: View {
+    @Environment(\.theme) private var theme
     let text: Text
 
     public init(text: Text) {
@@ -346,10 +446,10 @@ public struct EmptyLine: View {
 
     public var body: some View {
         text
-            .font(.rowMeta)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, Metrics.pageInset)
-            .padding(.vertical, 8)
+            .textRole(.rowMeta)
+            .foregroundStyle(theme.palette.secondaryInk)
+            .padding(.horizontal, theme.density.length(Metrics.pageInset))
+            .padding(.vertical, theme.density.length(Metrics.space8))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
@@ -362,7 +462,8 @@ struct ListRowLeading: PreferenceKey {
 }
 
 public struct StateDot: View {
-    nonisolated static let size: CGFloat = 9
+    @Environment(\.theme) private var theme
+    nonisolated static let size = Metrics.stateDot
     let color: Color
 
     public init(color: Color) {
@@ -371,171 +472,263 @@ public struct StateDot: View {
 
     public var body: some View {
         Image(systemName: "circle.fill")
-            .font(.system(size: Self.size))
+            .font(.system(size: theme.density.length(Self.size)))
             .foregroundStyle(color)
             .accessibilityHidden(true)
     }
 }
 
-/// A list row: optional artwork for what the row is (carrying the state dot on its foot) or a bare state dot, the name over an optional meta line, then its trailing value, followed by the row's commands while the pointer or the keyboard is on it. Clicking the row, or Return or Space while it has focus, opens it.
+public enum ListRowRole: Sendable, Equatable {
+    case item, button, `static`
+
+    func fill(for interaction: RowInteraction, selected: Bool, in palette: Theme.Palette) -> Color {
+        switch self {
+        case .item where selected: palette.selected
+        case .button where interaction.pressed: palette.control
+        case .item, .button: interaction.hovering ? palette.hover : .clear
+        case .static: .clear
+        }
+    }
+}
+
+/// A collection item, action, or informational row with a standard label or custom content.
 public struct ListRow<Trailing: View, Actions: View>: View {
+    public typealias Role = ListRowRole
+
+    @Environment(\.theme) private var theme
     private enum Content {
         case standard(dot: Color?, artwork: Artwork?, title: String, meta: String, metaIsError: Bool, truncation: Text.TruncationMode, trailing: Trailing)
         case custom(Trailing)
     }
 
     private let content: Content
-    var selected: Bool
-    var open: (() -> Void)?
+    let role: Role
+    private let selected: Bool
+    private let open: (() -> Void)?
     @ViewBuilder let actions: Actions
-    @State private var hovering = false
-    @FocusState private var focused: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.listRowDisclosure) private var disclosure
     @Environment(\.listRowReservesDisclosure) private var reservesDisclosure
     @Environment(\.listRowNested) private var nested
+    @Environment(\.selectedListRowID) private var selectedID
 
     public init(
         dot: Color? = nil, artwork: Artwork? = nil, title: String, meta: String, metaIsError: Bool = false, truncation: Text.TruncationMode = .tail,
-        selected: Bool = false, open: (() -> Void)? = nil, @ViewBuilder trailing: () -> Trailing, @ViewBuilder actions: () -> Actions
+        role: Role = .item, selected: Bool = false, open: (() -> Void)? = nil, @ViewBuilder trailing: () -> Trailing,
+        @ViewBuilder actions: () -> Actions
     ) {
         self.content = .standard(
             dot: dot, artwork: artwork, title: title, meta: meta, metaIsError: metaIsError, truncation: truncation, trailing: trailing())
+        self.role = role
         self.selected = selected
         self.open = open
         self.actions = actions()
     }
 
     public init(
-        selected: Bool = false, open: (() -> Void)? = nil, @ViewBuilder content: () -> Trailing, @ViewBuilder actions: () -> Actions
+        role: Role = .item, selected: Bool = false, open: (() -> Void)? = nil, @ViewBuilder content: () -> Trailing,
+        @ViewBuilder actions: () -> Actions
     ) {
         self.content = .custom(content())
+        self.role = role
         self.selected = selected
         self.open = open
         self.actions = actions()
     }
 
-    private var active: Bool { hovering || focused }
-    private var showsActions: Bool { active && Actions.self != EmptyView.self }
-    private var primary: (() -> Void)? { open ?? disclosure.map { binding in { binding.wrappedValue.toggle() } } }
+    private var primary: (() -> Void)? {
+        guard role != .static else { return nil }
+        return open ?? disclosure.map { binding in { binding.wrappedValue.toggle() } }
+    }
 
     public var body: some View {
-        HStack(spacing: 12) {
-            if let disclosure {
+        let isSelected = role == .item && selected
+        let margin = theme.groups == .card ? theme.density.length(Metrics.space10) : 0
+        let row =
+            rowContent
+            .modifier(RowSurface(selected: isSelected, radius: theme.radius.row, listRole: role))
+            .padding(.horizontal, margin - Metrics.space8)
+            .background {
+                if isSelected, let selectedID { Color.clear.id(selectedID) }
+            }
+            .preference(key: SelectedRowActions.self, value: isSelected && selectedID != nil ? SelectedRowActions(open: primary, disclosure: disclosure) : nil)
+            .accessibilityElement(children: role == .static ? .contain : .combine)
+            .accessibilityActions { if role == .item { actions } }
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+            .accessibilityValue(
+                disclosure.map {
+                    $0.wrappedValue ? Text(String(localized: "Expanded", bundle: .module)) : Text(String(localized: "Collapsed", bundle: .module))
+                }
+                    ?? Text(verbatim: "")
+            )
+        if let primary, role == .button {
+            row.onTapGesture(perform: primary)
+                .focusable(interactions: .activate)
+                .focusEffectDisabled()
+                .onKeyPress(.return) {
+                    primary(); return .handled
+                }
+                .onKeyPress(.space) {
+                    primary(); return .handled
+                }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction(.default, primary)
+        } else if let primary {
+            row.onTapGesture(perform: primary)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction(.default, primary)
+        } else {
+            row.accessibilityRemoveTraits(role == .static ? .isButton : [])
+        }
+    }
+
+    @ViewBuilder var rowContent: some View {
+        let length = theme.density.length
+        HStack(spacing: length(Metrics.space12)) {
+            if let disclosure, role != .static {
                 Button {
                     disclosure.wrappedValue.toggle()
                 } label: {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: length(Metrics.disclosureGlyph), weight: .semibold))
+                        .foregroundStyle(RowSecondaryInk())
                         .rotationEffect(.degrees(disclosure.wrappedValue ? 90 : 0))
-                        .frame(width: Metrics.disclosureColumn, height: Metrics.disclosureColumn)
+                        .frame(width: length(Metrics.disclosureColumn), height: length(Metrics.disclosureColumn))
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .help(disclosure.wrappedValue ? "Collapse" : "Expand")
-                .accessibilityLabel(disclosure.wrappedValue ? "Collapse" : "Expand")
-            } else if reservesDisclosure {
-                Color.clear.frame(width: Metrics.disclosureColumn, height: 1)
+                .help(disclosure.wrappedValue ? String(localized: "Collapse", bundle: .module) : String(localized: "Expand", bundle: .module))
+                .accessibilityLabel(
+                    disclosure.wrappedValue ? String(localized: "Collapse", bundle: .module) : String(localized: "Expand", bundle: .module))
+            } else if reservesDisclosure || disclosure != nil {
+                Color.clear.frame(width: length(Metrics.disclosureColumn), height: 1)
             }
-            HStack(spacing: 10) {
-                switch content {
-                case .standard(let dot, let artwork, let title, let meta, let metaIsError, let truncation, let trailing):
-                    HStack(spacing: 12) {
-                        Group {
-                            if let artwork {
-                                ArtworkView(artwork, size: nested ? Metrics.nestedRowArtwork : Metrics.rowArtwork, badge: dot)
-                            } else if let dot {
-                                StateDot(color: dot)
-                            }
+            Group(subviews: actions.buttonStyle(.circle(size: Metrics.rowControl))) { commands in
+                let hasActions = role == .item && !commands.isEmpty
+                rowLabel(hasActions: hasActions)
+                    .environment(\.rowHasCommands, hasActions)
+                    .overlay(alignment: .trailing) {
+                        if hasActions {
+                            HStack(spacing: length(Metrics.space6)) { ForEach(commands) { $0 } }
+                                .background { Rectangle().fill(.black).blendMode(.destinationOut) }
+                                .modifier(RowCommandVisibility(commands: true))
                         }
-                        .preference(
-                            key: ListRowLeading.self, value: artwork != nil ? (nested ? Metrics.nestedRowArtwork : Metrics.rowArtwork) : StateDot.size)
-                        VStack(alignment: .leading, spacing: nested ? 2 : 3) {
-                            Text(title)
-                                .font(nested ? .callout : .rowTitle)
-                                .lineLimit(1)
-                                .truncationMode(truncation)
-                            if !meta.isEmpty {
-                                Text(meta)
-                                    .font(.rowMeta)
-                                    .foregroundStyle(metaIsError ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
-                                    .lineLimit(1)
-                            }
-                        }
-                        Spacer(minLength: 8)
-                        trailing
-                            .foregroundStyle(.secondary)
                     }
-                case .custom(let content):
-                    HStack(spacing: 12) { content }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if showsActions {
-                    HStack(spacing: 6) { actions }
-                        .buttonStyle(.circle(size: Metrics.rowControl))
-                        .transition(.opacity.combined(with: .offset(x: reduceMotion ? 0 : 6)))
-                }
+                    .compositingGroup()
             }
         }
-        .padding(.horizontal, 10)
-        .frame(minHeight: nested ? Metrics.nestedRowHeight : Metrics.listRowHeight)
-        .background(selected ? .selectedFill : focused ? Color.primary.opacity(0.07) : hovering ? .hoverFill : .clear, in: .rect(cornerRadius: 10))
-        .contentShape(.rect(cornerRadius: 10))
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: active)
-        .onHover { hovering = $0 }
-        .onTapGesture { primary?() }
-        .focusable(primary != nil, interactions: .activate)
-        .focused($focused)
-        .focusEffectDisabled()
-        .onKeyPress(.return) {
-            primary?(); return primary == nil ? .ignored : .handled
+        .padding(.horizontal, Metrics.space8)
+        .frame(minHeight: nested ? length(Metrics.nestedRowHeight) : length(Metrics.listRowHeight))
+    }
+
+    @ViewBuilder private func rowLabel(hasActions: Bool) -> some View {
+        let length = theme.density.length
+        switch content {
+        case .standard(let dot, let artwork, let title, let meta, let metaIsError, let truncation, let trailing):
+            HStack(spacing: length(Metrics.space12)) {
+                Group {
+                    if let artwork {
+                        ArtworkView(artwork, size: nested ? Metrics.nestedRowArtwork : Metrics.rowArtwork, badge: dot)
+                    } else if let dot {
+                        StateDot(color: dot)
+                    }
+                }
+                .preference(
+                    key: ListRowLeading.self, value: artwork != nil ? (nested ? Metrics.nestedRowArtwork : Metrics.rowArtwork) : StateDot.size)
+                VStack(alignment: .leading, spacing: length(nested ? Metrics.space2 : Metrics.space3)) {
+                    Text(title)
+                        .foregroundStyle(theme.palette.ink)
+                        .font(nested ? theme.type.font(.rowTitle, standardStyle: .callout) : theme.type.font(theme.type.rowTitle))
+                        .lineLimit(1)
+                        .truncationMode(truncation)
+                    if !meta.isEmpty {
+                        Text(meta)
+                            .textRole(.rowMeta)
+                            .foregroundStyle(metaIsError ? AnyShapeStyle(theme.palette.danger) : AnyShapeStyle(RowSecondaryInk()))
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: length(Metrics.space8))
+                trailing
+                    .defaultTextRole(.rowTitle, theme: theme)
+                    .foregroundStyle(RowSecondaryInk())
+                    .modifier(RowCommandVisibility(commands: false, hasActions: hasActions))
+            }
+        case .custom(let content):
+            HStack(spacing: length(Metrics.space12)) { content }
+                .textRole(.rowTitle)
+                .foregroundStyle(theme.palette.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .onKeyPress(.space) {
-            primary?(); return primary == nil ? .ignored : .handled
-        }
-        .onKeyPress(.rightArrow) {
-            guard let disclosure, !disclosure.wrappedValue else { return .ignored }
-            disclosure.wrappedValue = true
-            return .handled
-        }
-        .onKeyPress(.leftArrow) {
-            guard let disclosure, disclosure.wrappedValue else { return .ignored }
-            disclosure.wrappedValue = false
-            return .handled
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(primary == nil ? [] : .isButton)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityValue(
-            disclosure.map { $0.wrappedValue ? Text(String(localized: "Expanded", bundle: .module)) : Text(String(localized: "Collapsed", bundle: .module)) }
-                ?? Text(verbatim: "")
-        )
-        .accessibilityAction { primary?() }
     }
 }
 
 extension ListRow where Actions == EmptyView {
     public init(
         dot: Color? = nil, artwork: Artwork? = nil, title: String, meta: String, metaIsError: Bool = false, truncation: Text.TruncationMode = .tail,
-        selected: Bool = false, open: (() -> Void)? = nil, @ViewBuilder trailing: () -> Trailing
+        role: Role = .item, selected: Bool = false, open: (() -> Void)? = nil, @ViewBuilder trailing: () -> Trailing
     ) {
         self.init(
-            dot: dot, artwork: artwork, title: title, meta: meta, metaIsError: metaIsError, truncation: truncation, selected: selected, open: open,
+            dot: dot, artwork: artwork, title: title, meta: meta, metaIsError: metaIsError, truncation: truncation, role: role, selected: selected, open: open,
             trailing: trailing,
             actions: { EmptyView() })
     }
 
-    public init(selected: Bool = false, open: (() -> Void)? = nil, @ViewBuilder content: () -> Trailing) {
-        self.init(selected: selected, open: open, content: content, actions: { EmptyView() })
+    public init(role: Role = .item, selected: Bool = false, open: (() -> Void)? = nil, @ViewBuilder content: () -> Trailing) {
+        self.init(role: role, selected: selected, open: open, content: content, actions: { EmptyView() })
+    }
+}
+
+extension ListRow {
+    public init(
+        dot: Color?, artwork: Artwork?, title: String, meta: String, metaIsError: Bool, truncation: Text.TruncationMode,
+        selected: Bool, open: (() -> Void)?, @ViewBuilder trailing: () -> Trailing, @ViewBuilder actions: () -> Actions
+    ) {
+        self.init(
+            dot: dot, artwork: artwork, title: title, meta: meta, metaIsError: metaIsError, truncation: truncation, role: .item, selected: selected, open: open,
+            trailing: trailing, actions: actions)
+    }
+
+    public init(selected: Bool, open: (() -> Void)?, @ViewBuilder content: () -> Trailing, @ViewBuilder actions: () -> Actions) {
+        self.init(role: .item, selected: selected, open: open, content: content, actions: actions)
+    }
+}
+
+extension ListRow where Actions == EmptyView {
+    public init(
+        dot: Color?, artwork: Artwork?, title: String, meta: String, metaIsError: Bool, truncation: Text.TruncationMode,
+        selected: Bool, open: (() -> Void)?, @ViewBuilder trailing: () -> Trailing
+    ) {
+        self.init(
+            dot: dot, artwork: artwork, title: title, meta: meta, metaIsError: metaIsError, truncation: truncation, role: .item, selected: selected, open: open,
+            trailing: trailing)
+    }
+
+    public init(selected: Bool, open: (() -> Void)?, @ViewBuilder content: () -> Trailing) {
+        self.init(role: .item, selected: selected, open: open, content: content)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var rowHasCommands = false
+}
+
+private struct RowTrailing: ViewModifier {
+    @Environment(\.rowHasCommands) private var hasCommands
+
+    func body(content: Content) -> some View {
+        content.modifier(RowCommandVisibility(commands: false, hasActions: hasCommands))
     }
 }
 
 extension View {
-    /// A glyph button in a row: the name is its help tag and its accessibility label.
+    /// Marks a custom row's trailing values, such as its time and tags, so they give way as one to the row's commands on hover instead of being cut by them.
+    public func rowTrailing() -> some View {
+        modifier(RowTrailing())
+    }
+
+    /// A glyph button among a row's commands, drawn as the row's round commands are: the name is its help tag and its accessibility label.
     public func rowGlyph(_ name: Text) -> some View {
         self.labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
             .help(name)
             .accessibilityLabel(name)
     }
