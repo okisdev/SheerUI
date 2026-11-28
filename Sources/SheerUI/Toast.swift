@@ -37,14 +37,32 @@ public enum Clipboard {
     }
 }
 
+public enum ToastPlacement: String, Sendable, CaseIterable {
+    case top, bottom, topLeading, topTrailing, bottomLeading, bottomTrailing
+
+    var alignment: Alignment {
+        switch self {
+        case .top: .top
+        case .bottom: .bottom
+        case .topLeading: .topLeading
+        case .topTrailing: .topTrailing
+        case .bottomLeading: .bottomLeading
+        case .bottomTrailing: .bottomTrailing
+        }
+    }
+
+    var edge: Edge { alignment.vertical == .top ? .top : .bottom }
+}
+
 extension View {
-    /// Draws the shared toast at the bottom centre of this window while it is the key window.
-    public func toastHost() -> some View {
-        overlay(alignment: .bottom) { ToastHost() }
+    /// Draws the shared toast in the key window.
+    public func toastHost(placement: ToastPlacement = .bottom) -> some View {
+        overlay(alignment: placement.alignment) { ToastHost(placement: placement) }
     }
 }
 
 private struct ToastHost: View {
+    let placement: ToastPlacement
     @Environment(\.theme) var theme
     @Environment(\.controlActiveState) private var activeState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -66,15 +84,14 @@ private struct ToastHost: View {
                 .frame(height: length(Metrics.nestedRowHeight))
                 .floatingSurface(Capsule(), shadow: 16)
                 .id(toast.id)
-                .transition(
-                    .opacity.combined(with: .offset(y: reduceMotion ? 0 : length(Metrics.space10))).combined(with: .scale(scale: reduceMotion ? 1 : 0.96))
-                )
+                .transition(reduceMotion ? .opacity : .move(edge: placement.edge).combined(with: .opacity))
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.updatesFrequently)
                 .onAppear { AccessibilityNotification.Announcement(toast.title).post() }
             }
         }
-        .padding(.bottom, length(Metrics.space28))
+        .padding(.horizontal, placement.alignment.horizontal == .center ? 0 : length(Metrics.space28))
+        .padding(placement.edge == .top ? .top : .bottom, length(Metrics.space28) + (placement.edge == .top ? Metrics.titlebarHeight : 0))
         .animation(
             reduceMotion ? .easeOut(duration: theme.motion.hover * (5 / 6)) : .spring(duration: theme.motion.fold * 1.5, bounce: 0), value: toasts.current
         )

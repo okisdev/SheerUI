@@ -74,23 +74,17 @@ extension View {
         modifier(ControlGround(fill: fill, shape: shape, interactive: interactive, emphasized: emphasized))
     }
 
-    /// Room for a header drawn over the content by an overlay, such as one that shows commands the content sends up: content scrolls under it and fades at its edge on macOS 26 as under `floatingBar`; earlier, a plain inset.
-    @ViewBuilder func floatingBarRoom(height: CGFloat, spacing: CGFloat) -> some View {
+    /// Room for a header drawn over the content by an overlay, such as one that shows commands the content sends up: content scrolls under it and fades at its edge on macOS 26; earlier, a plain inset.
+    @ViewBuilder func floatingBarRoom(density: Theme.Density) -> some View {
+        let room = Color.clear.frame(height: density.pageHeaderExtent).allowsHitTesting(false)
+        let spacing = density.length(Metrics.barPadding)
         if #available(macOS 26, *) {
-            safeAreaBar(edge: .top, spacing: spacing) { Color.clear.frame(height: height).allowsHitTesting(false) }
+            safeAreaBar(edge: .top, spacing: spacing) { room }
         } else {
-            safeAreaInset(edge: .top, spacing: spacing) { Color.clear.frame(height: height).allowsHitTesting(false) }
+            safeAreaInset(edge: .top, spacing: spacing) { room }
         }
     }
 
-    /// A bar over the top of scrolling content: on macOS 26 the content scrolls under it and fades at its edge, and its controls take glass together; earlier, a plain inset.
-    @ViewBuilder func floatingBar<Bar: View>(spacing: CGFloat, @ViewBuilder _ bar: () -> Bar) -> some View {
-        if #available(macOS 26, *) {
-            safeAreaBar(edge: .top, spacing: spacing) { FloatingGroup { bar() }.environment(\.onFloatingBar, true) }
-        } else {
-            safeAreaInset(edge: .top, spacing: spacing) { bar() }
-        }
-    }
 }
 
 /// A floating surface that flows into another with the same `id` in its `FloatingGroup` on macOS 26, such as a capsule growing into a panel. An opaque one keeps the sheet under its content for legibility, so only its edge takes the glass.

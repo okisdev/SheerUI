@@ -5,6 +5,7 @@ public struct SidebarList<Item: Hashable, Rows: View>: View {
     @Environment(\.theme) private var theme
     @Environment(\.sidebarHeaderCenter) private var headerCenter
     @Binding private var selection: Item
+    @AppStorage("NSTableViewDefaultSizeMode") private var sizeMode = 2
     @FocusState private var focused: Bool
     private let order: [Item]
     private let rows: Rows
@@ -16,14 +17,17 @@ public struct SidebarList<Item: Hashable, Rows: View>: View {
     }
 
     public var body: some View {
+        let height = theme.density.length(SidebarScale(mode: sizeMode, theme: theme).height)
+        let rowTop = (headerCenter ?? theme.density.pageHeaderCenter) - height / 2
         ScrollView {
             VStack(alignment: .leading, spacing: theme.density.length(Metrics.space12)) {
                 rows
             }
             .padding(.horizontal, theme.density.length(Metrics.space10))
-            .padding(.top, max(0, headerCenter - theme.density.length(Metrics.sidebarRowHeight) / 2))
+            .padding(.top, max(0, rowTop))
             .padding(.bottom, theme.density.length(Metrics.space10))
         }
+        .padding(.top, min(0, rowTop))
         .scrollIndicators(.never)
         .focusable()
         .focused($focused)
@@ -171,5 +175,5 @@ extension SidebarRow where Trailing == EmptyView {
 
 extension EnvironmentValues {
     /// How far below the sidebar's top the content's page header is centred, in the content's density, so the sidebar's first row lines up with it whatever density the sidebar itself uses.
-    @Entry var sidebarHeaderCenter = Metrics.barInset + Metrics.control / 2
+    @Entry var sidebarHeaderCenter: CGFloat?
 }

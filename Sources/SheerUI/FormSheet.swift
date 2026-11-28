@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A sheet that completes something: its title over one line saying what it makes, level with the sheet's corner like a page header, the form as cards sized to what it holds (scrolling only past the window's reach), then a footer with at most one secondary command on the leading side and Cancel (or the sheet's own word for leaving, such as Later) and the one finishing command on the trailing side. Escape cancels and Return finishes; while it works, the footer shows the work and the sheet cannot be dismissed.
+/// A sheet that completes something: its title over one line saying what it makes, level with the sheet's corner like a page header, the form as cards sized to what it holds (scrolling only past the window's reach), then a footer with at most one secondary command on the leading side and Cancel (or the sheet's own word for leaving, such as Later) and the one finishing command on the trailing side. Escape cancels and Return finishes by default; while it works, the footer shows the work and the sheet cannot be dismissed.
 public struct FormSheet<Content: View, Secondary: View>: View {
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -11,6 +11,7 @@ public struct FormSheet<Content: View, Secondary: View>: View {
     var canFinish: Bool
     var working: Text?
     var width: CGFloat
+    var finishShortcut: KeyboardShortcut
     let finish: () -> Void
     @ViewBuilder let secondary: Secondary
     @ViewBuilder let content: Content
@@ -20,17 +21,19 @@ public struct FormSheet<Content: View, Secondary: View>: View {
     public init(
         title: LocalizedStringKey, subtitle: LocalizedStringKey? = nil, action: LocalizedStringKey, cancel: LocalizedStringKey? = nil, canFinish: Bool = true,
         working: LocalizedStringKey? = nil,
-        width: CGFloat = 560, finish: @escaping () -> Void, @ViewBuilder secondary: () -> Secondary, @ViewBuilder content: () -> Content
+        width: CGFloat = 560, finishShortcut: KeyboardShortcut = .defaultAction, finish: @escaping () -> Void, @ViewBuilder secondary: () -> Secondary,
+        @ViewBuilder content: () -> Content
     ) {
         self.init(
             title: Text(title), subtitle: subtitle.map { Text($0) }, action: Text(action), cancel: cancel.map { Text($0) }, canFinish: canFinish,
             working: working.map { Text($0) },
-            width: width, finish: finish, secondary: secondary, content: content)
+            width: width, finishShortcut: finishShortcut, finish: finish, secondary: secondary, content: content)
     }
 
     public init(
         title: Text, subtitle: Text? = nil, action: Text, cancel: Text? = nil, canFinish: Bool = true, working: Text? = nil,
-        width: CGFloat = 560, finish: @escaping () -> Void, @ViewBuilder secondary: () -> Secondary, @ViewBuilder content: () -> Content
+        width: CGFloat = 560, finishShortcut: KeyboardShortcut = .defaultAction, finish: @escaping () -> Void, @ViewBuilder secondary: () -> Secondary,
+        @ViewBuilder content: () -> Content
     ) {
         self.title = title
         self.subtitle = subtitle
@@ -39,6 +42,7 @@ public struct FormSheet<Content: View, Secondary: View>: View {
         self.canFinish = canFinish
         self.working = working
         self.width = width
+        self.finishShortcut = finishShortcut
         self.finish = finish
         self.secondary = secondary()
         self.content = content()
@@ -91,7 +95,7 @@ public struct FormSheet<Content: View, Secondary: View>: View {
                 .disabled(working != nil)
                 Button(action: finish) { action }
                     .buttonStyle(.inkCapsule)
-                    .keyboardShortcut(.defaultAction)
+                    .keyboardShortcut(finishShortcut)
                     .disabled(!canFinish || working != nil)
             }
             .padding(.horizontal, length(Metrics.pageInset))
@@ -108,11 +112,12 @@ public struct FormSheet<Content: View, Secondary: View>: View {
 extension FormSheet where Secondary == EmptyView {
     public init(
         title: Text, subtitle: Text? = nil, action: Text, cancel: Text? = nil, canFinish: Bool = true, working: Text? = nil, width: CGFloat = 560,
-        finish: @escaping () -> Void,
+        finishShortcut: KeyboardShortcut = .defaultAction, finish: @escaping () -> Void,
         @ViewBuilder content: () -> Content
     ) {
         self.init(
-            title: title, subtitle: subtitle, action: action, cancel: cancel, canFinish: canFinish, working: working, width: width, finish: finish,
+            title: title, subtitle: subtitle, action: action, cancel: cancel, canFinish: canFinish, working: working, width: width,
+            finishShortcut: finishShortcut, finish: finish,
             secondary: { EmptyView() },
             content: content)
     }
@@ -120,10 +125,11 @@ extension FormSheet where Secondary == EmptyView {
     public init(
         title: LocalizedStringKey, subtitle: LocalizedStringKey? = nil, action: LocalizedStringKey, cancel: LocalizedStringKey? = nil, canFinish: Bool = true,
         working: LocalizedStringKey? = nil,
-        width: CGFloat = 560, finish: @escaping () -> Void, @ViewBuilder content: () -> Content
+        width: CGFloat = 560, finishShortcut: KeyboardShortcut = .defaultAction, finish: @escaping () -> Void, @ViewBuilder content: () -> Content
     ) {
         self.init(
-            title: title, subtitle: subtitle, action: action, cancel: cancel, canFinish: canFinish, working: working, width: width, finish: finish,
+            title: title, subtitle: subtitle, action: action, cancel: cancel, canFinish: canFinish, working: working, width: width,
+            finishShortcut: finishShortcut, finish: finish,
             secondary: { EmptyView() },
             content: content)
     }

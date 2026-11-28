@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.5
+
+- drill titles crossfade at their leading edge, preserving each title’s truncation as artwork scales between the row and header. Use `.matchedLabel(id:in:isSource:)` to match labels in a shared namespace
+- add `CodeField` for short code documents and `CodeFieldRow` for editing a document setting in a sheet with validation and asynchronous apply
+- rows inside a group card take quieter states of their own (`Theme.Palette.rowHover` and `rowPressed`), a step apart from each other and from the selection, and their fill keeps 6 points of the card around it
+- page titles and the sidebar’s first row share the `Metrics.pageTop` placement, with scrolling content starting below the taller floating header
+- tabbed list headers center their counts and commands on the capsule tabs through drill navigation
+- `ListPage` and `DrillPage` share a directional transition, keep the list’s scroll position on Back, and crossfade under Reduce Motion. Use `.drillID(_:)` to match a row’s artwork and title to the breadcrumb
+- `CircleMenu` uses the header’s shared Liquid Glass on macOS 26 and later and the circle button fill on earlier systems
+- pop ups use the same spring to open and close and respect Reduce Motion
+- add `MenuNote`, a wrapping caption aligned with menu rows
+- opening a pop up moves accessibility focus into the panel, where VoiceOver can read captions and activate menu rows
+- pressing a confirmation button with VoiceOver or its keyboard shortcut runs the answer and dismisses the card
+- tabs and tab accessories stay disabled while the selected page asks a question
+- `toastHost(placement:)` places toasts at the top, bottom, or any corner of the key window, with bottom center as the default
+- `ToastPlacement` has string raw values so an app can store the chosen placement
+- card form rows keep their height when a capsule control changes to text
+- window controls keep their position when switching pages changes the window title
+
 ## 0.1.4
 
 - every page's header floats the same way: `Page` and `DrillPage` keep their content scrolling under a header that sits as far from the bar's foot as from the sheet's top (`Metrics.barInset`), and the sidebar's first row lines up with that header in the content's density

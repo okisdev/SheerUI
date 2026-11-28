@@ -55,59 +55,58 @@ extension EnvironmentValues {
 public struct PopUpPanel<Label: View, Content: View>: View {
     let content: () -> Content
     let label: Label
-    var menu = false
-    @State private var presenter = PopUpPresenter()
-    @Environment(\.self) private var environment
 
     public init(@ViewBuilder content: @escaping () -> Content, @ViewBuilder label: () -> Label) {
         self.content = content
         self.label = label()
     }
 
-    init(menu: Bool, @ViewBuilder content: @escaping () -> Content, @ViewBuilder label: () -> Label) {
-        self.init(content: content, label: label)
-        self.menu = menu
-    }
-
     public var body: some View {
-        Button(action: toggle) { label.defaultTextRole(.body, theme: environment.theme) }
+        PopUpTrigger(menu: false, content: content, label: label)
             .buttonStyle(.plain)
+    }
+}
+
+struct PopUpTrigger<Label: View, Content: View>: View {
+    let menu: Bool
+    let content: () -> Content
+    let label: Label
+    @State private var presenter = PopUpPresenter()
+    @Environment(\.self) private var environment
+
+    var body: some View {
+        Button(action: toggle) { label }
+            .defaultTextRole(.body, theme: environment.theme)
             .background(PopUpAnchorView(presenter: presenter))
             .accessibilityAddTraits(.isButton)
     }
 
     private func toggle() {
-        let environment = environment
-        let menu = menu
-        let content = content
-        presenter.toggle(theme: environment.theme, menu: menu) { dismiss, navigator in
-            PopUpSurface(menu: menu, content: content())
-                .environment(\.self, environment)
-                .environment(\.dismissPopUp, dismiss)
-                .environment(\.menuNavigator, navigator)
-        }
+        presenter.toggle(environment: environment, menu: menu, content: content)
     }
 }
 
 /// The panel's ground: the sheet with the card's corners, and in a menu the rows' styles and inset.
 private struct PopUpSurface<Content: View>: View {
     let menu: Bool
+    let presentation: PopUpPresentation
     let content: Content
     @Environment(\.theme) private var theme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var shown = false
+    @AccessibilityFocusState private var focused: Bool
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: PopUpPresenter.radius(theme), style: .continuous)
         Group {
             if menu {
-                VStack(alignment: .leading, spacing: 1) { content }
-                    .buttonStyle(MenuButtonStyle())
-                    .toggleStyle(MenuToggleStyle())
-                    .labelStyle(MenuLabelStyle())
-                    .padding(PopUpPresenter.inset)
-                    .frame(minWidth: 200, maxWidth: 340, alignment: .leading)
-                    .fixedSize()
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(subviews: content) { MenuContentRow(content: $0) }
+                }
+                .buttonStyle(MenuButtonStyle())
+                .toggleStyle(MenuToggleStyle())
+                .labelStyle(MenuLabelStyle())
+                .padding(PopUpPresenter.inset)
+                .frame(minWidth: 200, maxWidth: 340, alignment: .leading)
+                .fixedSize()
             } else {
                 content
             }
@@ -116,9 +115,12 @@ private struct PopUpSurface<Content: View>: View {
         .containerShape(shape)
         .floatingSurface(shape, opaque: true, shadow: 18)
         .padding(PopUpPresenter.shadowRoom)
-        .scaleEffect(shown || reduceMotion ? 1 : 0.97, anchor: .top)
-        .opacity(shown ? 1 : 0)
-        .onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) { shown = true } }
+        .scaleEffect(presentation.shown || presentation.animation == nil ? 1 : 0.97, anchor: .top)
+        .opacity(presentation.shown ? 1 : 0)
+        .accessibilityElement(children: .contain)
+        .accessibilityFocused($focused)
+        .accessibilityHidden(!presentation.shown)
+        .onChange(of: presentation.shown, initial: true) { _, shown in focused = shown }
     }
 }
 
@@ -148,7 +150,7 @@ public struct MenuItem<Leading: View, Trailing: View>: View {
     }
 
     public var body: some View {
-        Button(role: role, action: action) {
+        MenuRow(selected: selected, destructive: role == .destructive, closes: closes, action: action) {
             HStack(spacing: 10) {
                 leading
                 VStack(alignment: .leading, spacing: 1) {
@@ -159,8 +161,27 @@ public struct MenuItem<Leading: View, Trailing: View>: View {
                 trailing.textRole(.rowMeta).foregroundStyle(.secondary)
             }
         }
-        .buttonStyle(MenuButtonStyle(selected: selected, closes: closes))
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityLabel(title)
+        .accessibilityValue(detail ?? Text(verbatim: ""))
+    }
+}
+
+public struct MenuNote: View {
+    private let text: Text
+
+    public init(_ text: Text) { self.text = text }
+
+    public init(_ text: LocalizedStringKey) { self.init(Text(text)) }
+
+    public var body: some View {
+        text
+            .textRole(.rowMeta)
+            .foregroundStyle(.secondary)
+            .lineLimit(nil)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, PopUpPresenter.rowPadding)
     }
 }
 
@@ -183,18 +204,14 @@ public struct MenuDivider: View {
 
 /// A row in a menu: the hover fill while the pointer or keyboard is on it, the selection fill when it is the current choice, and the panel closes once it acts.
 struct MenuButtonStyle: PrimitiveButtonStyle {
-    var selected = false
-    var closes = true
-
     func makeBody(configuration: Configuration) -> some View {
-        MenuRow(selected: selected, destructive: configuration.role == .destructive, closes: closes, action: configuration.trigger) { configuration.label }
+        MenuRow(selected: false, destructive: configuration.role == .destructive, closes: true, action: configuration.trigger) { configuration.label }
     }
 }
 
 struct MenuToggleStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         MenuRow(selected: configuration.isOn, destructive: false, closes: true, action: { configuration.isOn.toggle() }) { configuration.label }
-            .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
     }
 }
 
@@ -223,6 +240,11 @@ private struct MenuRow<Label: View>: View {
 
     var body: some View {
         let highlighted = enabled && (hovering || navigator?.highlighted == id)
+        let activate: @MainActor () -> Void = { [enabled, action, closes, dismiss] in
+            guard enabled else { return }
+            action()
+            if closes { dismiss() }
+        }
         let _ = current.run = activate
         label
             .textRole(.body)
@@ -245,14 +267,33 @@ private struct MenuRow<Label: View>: View {
             .onDisappear { navigator?.leave(id) }
             .background(ScrollIntoView(active: navigator?.byKeyboard == true && navigator?.highlighted == id))
             .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction(.default, activate)
+            .preference(key: MenuActions.self, value: [current])
     }
 
-    private func activate() {
-        guard enabled else { return }
-        action()
-        if closes { dismiss() }
+}
+
+private struct MenuActions: PreferenceKey {
+    static var defaultValue: [CurrentAction] { [] }
+    static func reduce(value: inout [CurrentAction], nextValue: () -> [CurrentAction]) { value += nextValue() }
+}
+
+private struct MenuContentRow: View {
+    let content: Subview
+    @State private var actions: [CurrentAction] = []
+
+    var body: some View {
+        content
+            .modifier(accessibility)
+            .onPreferenceChange(MenuActions.self) { actions = $0 }
+    }
+
+    private var accessibility: AccessibilityAttachmentModifier {
+        if actions.count == 1, let action = actions.first {
+            return content.accessibilityAction(.default) { action.run() }.modifier
+        }
+        return content.accessibilityHidden(false, isEnabled: false).modifier
     }
 }
 
@@ -268,8 +309,29 @@ private struct ScrollIntoView: NSViewRepresentable {
 }
 
 /// The row's action as of its latest body, so Return runs what a click would.
-@MainActor private final class CurrentAction {
+@MainActor private final class CurrentAction: Equatable {
+    nonisolated static func == (lhs: CurrentAction, rhs: CurrentAction) -> Bool { lhs === rhs }
     var run: @MainActor () -> Void = {}
+}
+
+@MainActor @Observable private final class PopUpPresentation {
+    let navigator = MenuNavigator()
+    let animation: Animation?
+    private(set) var shown = false
+
+    init(animation: Animation?) { self.animation = animation }
+
+    func open() {
+        withAnimation(animation) { shown = true }
+    }
+
+    func close(completion: @escaping () -> Void) {
+        withAnimation(animation, completionCriteria: .removed) {
+            shown = false
+        } completion: {
+            completion()
+        }
+    }
 }
 
 /// Opens and closes one control's panel.
@@ -283,27 +345,39 @@ private struct ScrollIntoView: NSViewRepresentable {
     private var panel: PopUpWindow?
 
     isolated deinit { close() }
-    private var navigator: MenuNavigator?
+    private var presentation: PopUpPresentation?
     /// How far a menu's row text sits in from the panel's edge, so the menu opens with its text on the control's.
     private var textInset: CGFloat = 0
     private var monitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
 
-    func toggle<Content: View>(theme: Theme, menu: Bool, @ViewBuilder content: (@escaping @MainActor () -> Void, MenuNavigator) -> Content) {
+    func toggle<Content: View>(environment: EnvironmentValues, menu: Bool, @ViewBuilder content: () -> Content) {
         if panel != nil {
             close()
             return
         }
         guard let anchor, let window = anchor.window else { return }
         textInset = menu ? Self.inset + Self.rowPadding : 0
-        let navigator = MenuNavigator()
-        self.navigator = navigator
-        let hosting = PopUpHostingView(rootView: content({ [weak self] in self?.close() }, navigator))
+        let animation: Animation? = environment.accessibilityReduceMotion ? nil : .spring(duration: environment.theme.motion.fold, bounce: 0)
+        let presentation = PopUpPresentation(animation: animation)
+        self.presentation = presentation
+        let root = PopUpSurface(menu: menu, presentation: presentation, content: content())
+            .environment(\.dismissPopUp) { [weak self, weak presentation] in
+                if let presentation, self?.presentation === presentation { self?.close() }
+            }
+            .environment(\.menuNavigator, presentation.navigator)
+            .transformEnvironment(\.self) { host in
+                let accessibilityEnabled = host.accessibilityEnabled
+                host = environment
+                host.accessibilityEnabled = accessibilityEnabled
+            }
+        let hosting = PopUpHostingView(rootView: root)
         let size = hosting.fittingSize
         let panel = PopUpWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
+        panel.hidesOnDeactivate = false
         panel.level = .popUpMenu
         panel.contentView = hosting
         panel.setFrameOrigin(origin(for: size, at: window.convertToScreen(anchor.convert(anchor.bounds, to: nil)), in: window))
@@ -317,18 +391,23 @@ private struct ScrollIntoView: NSViewRepresentable {
         panel.makeKeyAndOrderFront(nil)
         self.panel = panel
         watch(panel)
+        hosting.layoutSubtreeIfNeeded()
+        presentation.open()
     }
 
     func close() {
-        guard let panel else { return }
+        guard let panel, let presentation else { return }
         self.panel = nil
-        navigator = nil
+        self.presentation = nil
+        panel.ignoresMouseEvents = true
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
-        panel.parent?.removeChildWindow(panel)
-        panel.orderOut(nil)
+        presentation.close {
+            panel.parent?.removeChildWindow(panel)
+            panel.orderOut(nil)
+        }
     }
 
     /// Under the control when the panel fits inside the window there, else on whichever side of it the window has more room, so a control at the window's foot opens upward; a menu's row text on the control's text, or trailing edges when the panel would pass the window's side; then kept on screen.
@@ -366,11 +445,11 @@ private struct ScrollIntoView: NSViewRepresentable {
                 self.close()
                 return nil
             case 125:
-                return self.navigator?.move(1) == true ? nil : event
+                return self.presentation?.navigator.move(1) == true ? nil : event
             case 126:
-                return self.navigator?.move(-1) == true ? nil : event
+                return self.presentation?.navigator.move(-1) == true ? nil : event
             case 36, 76:
-                return self.navigator?.activate() == true ? nil : event
+                return self.presentation?.navigator.activate() == true ? nil : event
             default: return event
             }
         }

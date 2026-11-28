@@ -67,7 +67,6 @@ public enum Metrics {
     /// A header's top padding, set so the controls at its trailing corner sit as far from the top edge as from the side.
     public static let pageTop: CGFloat = pageInset - (headerHeight - control) / 2
     public static let headerHeight: CGFloat = 32
-    /// How far a floating header's controls sit from the sheet's top edge, and from the edge where content starts fading under it, so the bar is even above and below.
     public static let barInset: CGFloat = 16
     static let barPadding: CGFloat = barInset - (headerHeight - control) / 2
     public static let listRowHeight: CGFloat = 44
@@ -150,6 +149,9 @@ extension Theme.TypeScale {
 }
 
 extension Theme.Density {
+    var pageHeaderCenter: CGFloat { length(Metrics.pageTop) + length(Metrics.headerHeight) / 2 }
+    var pageHeaderExtent: CGFloat { length(Metrics.pageTop) + length(Metrics.headerHeight) }
+
     func dimension(_ points: CGFloat) -> CGFloat {
         self == .regular ? points : length(points)
     }

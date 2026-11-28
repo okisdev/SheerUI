@@ -56,6 +56,7 @@ public struct SidebarWindow<Sidebar: View, Content: View>: View {
     }
 
     public var body: some View {
+        let sheetTop = titleBar == nil ? theme.density.length(Metrics.sheetInset) : Metrics.titlebarHeight
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 WindowDragArea()
@@ -64,7 +65,7 @@ public struct SidebarWindow<Sidebar: View, Content: View>: View {
                     .frame(maxHeight: .infinity, alignment: .top)
             }
             .frame(width: width)
-            .environment(\.sidebarHeaderCenter, theme.density.length(Metrics.barPadding) + theme.density.length(Metrics.headerHeight) / 2)
+            .environment(\.sidebarHeaderCenter, sheetTop + theme.density.pageHeaderCenter - Metrics.titlebarHeight)
             .overlay(alignment: .trailing) {
                 if sidebarWidth.range != nil {
                     SidebarResizeHandle(
@@ -207,102 +208,154 @@ extension View {
 ///
 /// AppKit lays the controls out for a bare 28 point title bar and does so again whenever the title or toolbar changes, so the controls are moved back each time their frames change.
 private struct WindowChrome: NSViewRepresentable {
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> ChromeView { ChromeView() }
+    func updateNSView(_ view: ChromeView, context: Context) {}
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        DispatchQueue.main.async { context.coordinator.attach(to: view.window) }
-        return view
+    final class ChromeView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { WindowChromeController.attach(to: window) }
+        }
+    }
+}
+
+/// Keeps the window controls in place for as long as the window lives, so pages that come and go never leave a moment in which AppKit's own layout shows.
+@MainActor
+final class WindowChromeController {
+    private static var key: UInt8 = 0
+    private weak var window: NSWindow?
+    private var observers: [NSObjectProtocol] = []
+    private var frameObservers: [NSObjectProtocol] = []
+    private var watched: [ObjectIdentifier] = []
+    private var titleObservation: NSKeyValueObservation?
+    private var placing = false
+
+    static func attach(to window: NSWindow) {
+        if let controller = objc_getAssociatedObject(window, &key) as? WindowChromeController {
+            controller.placeControls()
+            return
+        }
+        let controller = WindowChromeController(window: window)
+        objc_setAssociatedObject(window, &key, controller, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {
-        DispatchQueue.main.async { context.coordinator.attach(to: nsView.window) }
+    private init(window: NSWindow) {
+        self.window = window
+        if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }
+        if window.titleVisibility != .hidden { window.titleVisibility = .hidden }
+        if !window.styleMask.contains(.fullSizeContentView) { window.styleMask.insert(.fullSizeContentView) }
+        if window.titlebarSeparatorStyle != .none { window.titlebarSeparatorStyle = .none }
+        let names: [Notification.Name] = [
+            NSWindow.didResizeNotification,
+            NSWindow.didEndLiveResizeNotification,
+            NSWindow.didExitFullScreenNotification,
+            NSWindow.didBecomeKeyNotification,
+            NSWindow.didResignKeyNotification,
+            NSWindow.didUpdateNotification
+        ]
+        observers = names.map { name in
+            NotificationCenter.default.addObserver(forName: name, object: window, queue: nil) { [weak self] _ in
+                MainActor.assumeIsolated { self?.placeControls() }
+            }
+        }
+        titleObservation = window.observe(\.title, options: [.new]) { [weak self] window, _ in
+            MainActor.assumeIsolated {
+                window.standardWindowButton(.closeButton)?.superview?.superview?.layoutSubtreeIfNeeded()
+                self?.placeControls()
+            }
+        }
+        placeControls()
     }
 
-    @MainActor
-    final class Coordinator {
-        private weak var window: NSWindow?
-        private var observers: [NSObjectProtocol] = []
-
-        func attach(to window: NSWindow?) {
-            guard let window, self.window !== window else { return }
-            self.window = window
-            window.titlebarAppearsTransparent = true
-            window.titleVisibility = .hidden
-            window.styleMask.insert(.fullSizeContentView)
-            window.titlebarSeparatorStyle = .none
-            placeControls()
-            let names: [Notification.Name] = [
-                NSWindow.didResizeNotification,
-                NSWindow.didEndLiveResizeNotification,
-                NSWindow.didExitFullScreenNotification,
-                NSWindow.didBecomeKeyNotification,
-                NSWindow.didResignKeyNotification
-            ]
-            observers = names.map { name in
-                NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.placeControls() }
-                }
-            }
-            // A new title lays the title bar out again after the change, so the controls are placed
-            // once that pass has run.
-            titleObservation = window.observe(\.title, options: [.new]) { [weak self] _, _ in
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.placeControls() } }
-            }
-            watchControls()
-        }
-
-        private var placing = false
-        private var titleObservation: NSKeyValueObservation?
-        private var frameObservers: [NSObjectProtocol] = []
-        private var watched: [ObjectIdentifier] = []
-
-        /// Follows the frames of the controls and their container, and follows the new ones when
-        /// AppKit replaces them, which it does when it rebuilds the title bar.
-        private func watchControls() {
-            guard let window else { return }
-            let views = [window.standardWindowButton(.closeButton), window.standardWindowButton(.closeButton)?.superview?.superview].compactMap { $0 }
-            let identities = views.map(ObjectIdentifier.init)
-            guard identities != watched else { return }
-            watched = identities
-            for observer in frameObservers { NotificationCenter.default.removeObserver(observer) }
-            frameObservers = views.map { view in
-                view.postsFrameChangedNotifications = true
-                return NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: view, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.placeControls() }
-                }
+    /// Follows the frames of the controls and their containers, and follows the new ones when AppKit replaces them, which it does when it rebuilds the title bar.
+    private func watchControls() {
+        guard let window else { return }
+        let close = window.standardWindowButton(.closeButton)
+        let views = [close, close?.superview, close?.superview?.superview].compactMap { $0 }
+        let identities = views.map(ObjectIdentifier.init)
+        guard identities != watched else { return }
+        watched = identities
+        for observer in frameObservers { NotificationCenter.default.removeObserver(observer) }
+        frameObservers = views.map { view in
+            view.postsFrameChangedNotifications = true
+            return NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: view, queue: nil) { [weak self] _ in
+                MainActor.assumeIsolated { self?.placeControls() }
             }
         }
+    }
 
-        private func placeControls() {
-            guard
-                !placing,
-                let window,
-                let close = window.standardWindowButton(.closeButton),
-                let titlebar = close.superview,
-                let container = titlebar.superview,
-                !window.styleMask.contains(.fullScreen)
-            else { return }
-            placing = true
-            defer { placing = false }
-            watchControls()
-            let height = Metrics.titlebarHeight
-            var frame = container.frame
-            frame.size.height = height
-            frame.origin.y = window.frame.height - height
-            container.frame = frame
-            titlebar.frame = container.bounds
-            let inset = (height - close.frame.height) / 2
-            let shift = inset - close.frame.minX
-            for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-                guard let button = window.standardWindowButton(type) else { continue }
-                button.setFrameOrigin(NSPoint(x: button.frame.minX + shift, y: (height - button.frame.height) / 2))
-            }
+    func placeControls() {
+        guard !placing else {
+            needsAnotherPass = true
+            return
         }
+        for _ in 0..<3 {
+            needsAnotherPass = false
+            placeOnce()
+            if !needsAnotherPass { return }
+        }
+    }
 
-        isolated deinit {
-            for observer in observers + frameObservers { NotificationCenter.default.removeObserver(observer) }
+    private var needsAnotherPass = false
+
+    private func placeOnce() {
+        guard
+            let window,
+            let close = window.standardWindowButton(.closeButton),
+            let titlebar = close.superview,
+            let container = titlebar.superview,
+            !window.styleMask.contains(.fullScreen)
+        else { return }
+        if !titlebar.subviews.contains(where: { $0 is LayoutHook }) {
+            let hook = LayoutHook { [weak self] in self?.placeControls() }
+            hook.frame = titlebar.bounds
+            hook.autoresizingMask = [.width, .height]
+            titlebar.addSubview(hook, positioned: .below, relativeTo: nil)
         }
+        placing = true
+        defer { placing = false }
+        watchControls()
+        let height = Metrics.titlebarHeight
+        var frame = container.frame
+        frame.size.height = height
+        frame.origin.y = window.frame.height - height
+        if container.frame != frame { container.frame = frame }
+        if titlebar.frame != container.bounds { titlebar.frame = container.bounds }
+        let inset = (height - close.frame.height) / 2
+        let shift = inset - close.frame.minX
+        for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            guard let button = window.standardWindowButton(type) else { continue }
+            let origin = NSPoint(x: button.frame.minX + shift, y: (height - button.frame.height) / 2)
+            if button.frame.origin != origin { button.setFrameOrigin(origin) }
+        }
+    }
+
+    isolated deinit {
+        for observer in observers + frameObservers { NotificationCenter.default.removeObserver(observer) }
+    }
+}
+
+/// An empty view in the title bar: AppKit lays it out after it lays out the window controls, so the controls are moved back before the title bar is drawn.
+private final class LayoutHook: NSView {
+    let onLayout: () -> Void
+
+    init(onLayout: @escaping () -> Void) {
+        self.onLayout = onLayout
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func layout() {
+        super.layout()
+        onLayout()
+    }
+
+    override func resizeSubviews(withOldSize oldSize: NSSize) {
+        super.resizeSubviews(withOldSize: oldSize)
+        needsLayout = true
     }
 }
 

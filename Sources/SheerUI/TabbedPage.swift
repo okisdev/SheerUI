@@ -6,7 +6,7 @@ public struct TabbedPage<Tab: Hashable, Content: View>: View {
     @Binding var selection: Tab
     @ViewBuilder let content: (Tab) -> Content
     @State private var visited: Set<Tab> = []
-    @State private var opened: Set<Tab> = []
+    @Environment(\.drillMotion) private var motion
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(tabs: [(value: Tab, title: Text)], selection: Binding<Tab>, @ViewBuilder content: @escaping (Tab) -> Content) {
@@ -28,11 +28,19 @@ public struct TabbedPage<Tab: Hashable, Content: View>: View {
                         .environment(\.pageTitle, tab.title)
                         .environment(
                             \.pageAccessory,
-                            tabs.count > 1 ? AnyView(CapsuleTabs(options: tabs, selection: .constant(tab.value)).hidden()) : nil
+                            tabs.count > 1
+                                ? AnyView(
+                                    CapsuleTabs(options: tabs, selection: .constant(tab.value)).hidden()
+                                        .anchorPreference(key: TabBarPlacement.self, value: .center) { TabBarPlacement(center: $0) })
+                                : nil
                         )
-                        .onPreferenceChange(PageShowsDetail.self) { showsDetail in
-                            if showsDetail { opened.insert(tab.value) } else { opened.remove(tab.value) }
+                        .backgroundPreferenceValue(PageShowsDetail.self) { opened in
+                            Color.clear.preference(key: TabBarPlacement.self, value: TabBarPlacement(opened: opened))
                         }
+                        .transformPreference(TabBarPlacement.self) { if !chosen { $0 = .defaultValue } }
+                        .transformPreference(PageShowsDetail.self) { if !chosen { $0 = false } }
+                        .transformPreference(ConfirmCardShown.self) { if !chosen { $0 = false } }
+                        .transformPreference(TabAccessoryKey.self) { if !chosen { $0 = nil } }
                         .opacity(chosen ? 1 : 0)
                         .disabled(!chosen)
                         .allowsHitTesting(chosen)
@@ -41,19 +49,39 @@ public struct TabbedPage<Tab: Hashable, Content: View>: View {
                 }
             }
         }
-        .overlay(alignment: .topLeading) {
-            if tabs.count > 1, !opened.contains(selection) {
-                CapsuleTabs(options: tabs, selection: $selection)
-                    .padding(.leading, theme.density.length(Metrics.pageInset))
-                    .padding(
-                        .top, theme.density.length(Metrics.pageTop) + (theme.density.length(Metrics.headerHeight) - theme.density.length(Metrics.control)) / 2
-                    )
-                    .transition(.opacity)
-            }
+        .backgroundPreferenceValue(ConfirmCardShown.self) { shown in
+            Color.clear.preference(key: TabBarPlacement.self, value: TabBarPlacement(disabled: shown))
         }
+        .overlayPreferenceValue(TabBarPlacement.self, alignment: .topLeading) { placement in
+            GeometryReader { geometry in
+                if tabs.count > 1, !placement.opened {
+                    let center = placement.center.map { geometry[$0].y } ?? theme.density.pageHeaderCenter
+                    CapsuleTabs(options: tabs, selection: $selection)
+                        .disabled(placement.disabled)
+                        .padding(.leading, theme.density.length(Metrics.pageInset))
+                        .padding(.top, center - theme.density.length(Metrics.control) / 2)
+                        .transition(DrillPush(offset: motion.tabOffset, fade: motion.fade))
+                }
+            }
+            .animation(motion.fade, value: placement.opened)
+        }
+        .transformPreference(TabBarPlacement.self) { $0 = .defaultValue }
         .animation(theme.motion.easeOut(theme.motion.fold * 0.8, reduceMotion: reduceMotion), value: selection)
-        .animation(theme.motion.easeOut(theme.motion.fold, reduceMotion: reduceMotion), value: opened)
         .onAppear { visited.insert(selection) }
         .onChange(of: selection) { _, tab in visited.insert(tab) }
+    }
+}
+
+private struct TabBarPlacement: PreferenceKey {
+    var center: Anchor<CGPoint>?
+    var opened = false
+    var disabled = false
+
+    static var defaultValue: Self { Self() }
+    static func reduce(value: inout Self, nextValue: () -> Self) {
+        let next = nextValue()
+        value.center = value.center ?? next.center
+        value.opened = value.opened || next.opened
+        value.disabled = value.disabled || next.disabled
     }
 }
