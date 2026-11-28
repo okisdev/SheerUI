@@ -11,20 +11,19 @@ public struct PopUpMenu<Label: View, Content: View>: View {
     }
 
     public var body: some View {
-        PopUpPanel(menu: true, content: content) { label }
+        trigger.buttonStyle(.plain)
+    }
+
+    var trigger: some View {
+        PopUpTrigger(menu: true, content: content, label: label)
     }
 }
 
-/// A round menu on the same soft fill as `CircleButtonStyle`, for sort, filter and More. Its title is the help tag and the VoiceOver
-/// label.
 public struct CircleMenu<Content: View>: View {
-    @Environment(\.theme) private var theme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: Text
     let systemImage: String
     var size: CGFloat
     let content: () -> Content
-    @State private var hovering = false
 
     public init(title: Text, systemImage: String, size: CGFloat = Metrics.control, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
@@ -40,15 +39,10 @@ public struct CircleMenu<Content: View>: View {
     public var body: some View {
         PopUpMenu(content: content) {
             Image(systemName: systemImage)
-                .font(.system(size: theme.density.dimension(size) * 0.42, weight: .medium))
-                .foregroundStyle(theme.palette.ink)
-                .frame(width: theme.density.dimension(size), height: theme.density.dimension(size))
-                .background(theme.palette.controlFill(hovering: hovering), in: .circle)
-                .contentShape(.circle)
-                .animation(theme.motion.easeOut(theme.motion.hover, reduceMotion: reduceMotion), value: hovering)
         }
+        .trigger
+        .buttonStyle(.circle(size: size))
         .fixedSize()
-        .onHover { hovering = $0 }
         .help(title)
         .accessibilityLabel(title)
     }

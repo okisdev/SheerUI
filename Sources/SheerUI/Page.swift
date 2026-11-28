@@ -31,12 +31,6 @@ extension View {
     }
 }
 
-/// The room a page header takes above the content, so content that scrolls starts under it.
-private extension Theme.Density {
-    /// The height a floating header takes above the content: its top padding and its own height.
-    var barRoom: CGFloat { length(Metrics.barPadding) + length(Metrics.headerHeight) }
-}
-
 private nonisolated struct PairedCommands: View {
     @Environment(\.theme) var theme
     let first: AnyView
@@ -70,7 +64,7 @@ public struct Page<Commands: View, Content: View>: View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .defaultTextRole(.body, theme: theme)
-            .floatingBarRoom(height: theme.density.barRoom, spacing: theme.density.length(Metrics.barPadding))
+            .floatingBarRoom(density: theme.density)
             .overlayPreferenceValue(PageCommandsKey.self, alignment: .top) { sent in
                 FloatingGroup {
                     PageHeader(title: title, meta: meta) {
@@ -100,15 +94,17 @@ public struct DrillPage<Route: Hashable, Commands: View, Root: View, Detail: Vie
     @ViewBuilder let commands: Commands
     @ViewBuilder let root: Root
     let detail: (Route) -> Detail
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let artwork: (Route) -> Artwork?
 
     public init(
-        title: Text, meta: Text? = nil, path: Binding<[Route]>, subject: @escaping (Route) -> Text, @ViewBuilder commands: () -> Commands,
+        title: Text, meta: Text? = nil, path: Binding<[Route]>, subject: @escaping (Route) -> Text, artwork: @escaping (Route) -> Artwork? = { _ in nil },
+        @ViewBuilder commands: () -> Commands,
         @ViewBuilder root: () -> Root, @ViewBuilder detail: @escaping (Route) -> Detail
     ) {
         self.title = title
         self.meta = meta
         _path = path
+        self.artwork = artwork
         self.subject = subject
         self.commands = commands()
         self.root = root()
@@ -119,47 +115,36 @@ public struct DrillPage<Route: Hashable, Commands: View, Root: View, Detail: Vie
 
     public var body: some View {
         let opened = path.last
-        ZStack(alignment: .top) {
+        let icon = opened.flatMap(artwork)
+        let target = DrillTarget(id: opened.map { AnyHashable($0) }, artwork: icon)
+        DrillStack(showsDetail: opened != nil, back: back, target: target) {
             root
-                .opacity(opened == nil ? 1 : 0)
-                .allowsHitTesting(opened == nil)
-                .disabled(opened != nil)
-                .accessibilityHidden(opened != nil)
-                .transformPreference(PageCommandsKey.self) { if opened != nil { $0 = nil } }
-            if let opened {
-                detail(opened)
-                    .id(opened)
-                    .transition(.opacity.combined(with: .offset(x: reduceMotion ? 0 : theme.density.length(Metrics.space12))))
-                    .onExitCommand(perform: back)
-                    .background {
-                        Button(String(localized: "Back", bundle: .module), action: back)
-                            .keyboardShortcut("[")
-                            .opacity(0)
-                            .accessibilityHidden(true)
-                    }
-            }
+        } detail: {
+            if let opened { detail(opened) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .floatingBarRoom(height: theme.density.barRoom, spacing: theme.density.length(Metrics.barPadding))
+        .floatingBarRoom(density: theme.density)
         .defaultTextRole(.body, theme: theme)
-        .animation(theme.motion.easeOut(theme.motion.fold, reduceMotion: reduceMotion), value: path)
         .overlayPreferenceValue(PageCommandsKey.self, alignment: .top) { sent in
             FloatingGroup {
-                PageHeader(title: title, subject: opened.map(subject), meta: opened == nil ? meta : nil, back: { path.removeAll() }) {
+                PageHeader(title: title, subject: opened.map(subject), artwork: icon, meta: opened == nil ? meta : nil, back: { path.removeAll() }) {
                     if opened == nil { commands }
-                    sent?.view
+                    sent?.view.id(opened)
                 }
             }
+            .environment(\.drillID, target?.id)
             .environment(\.onFloatingBar, true)
         }
+        .modifier(DrillScope(value: path, showsDetail: opened != nil))
     }
 }
 
 extension DrillPage where Commands == EmptyView {
     public init(
-        title: Text, meta: Text? = nil, path: Binding<[Route]>, subject: @escaping (Route) -> Text, @ViewBuilder root: () -> Root,
+        title: Text, meta: Text? = nil, path: Binding<[Route]>, subject: @escaping (Route) -> Text, artwork: @escaping (Route) -> Artwork? = { _ in nil },
+        @ViewBuilder root: () -> Root,
         @ViewBuilder detail: @escaping (Route) -> Detail
     ) {
-        self.init(title: title, meta: meta, path: path, subject: subject, commands: { EmptyView() }, root: root, detail: detail)
+        self.init(title: title, meta: meta, path: path, subject: subject, artwork: artwork, commands: { EmptyView() }, root: root, detail: detail)
     }
 }

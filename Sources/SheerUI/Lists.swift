@@ -46,7 +46,6 @@ public struct ListPage<Commands: View, Rows: View, Detail: View>: View {
     @ViewBuilder let rows: Rows
     @ViewBuilder let detail: Detail
     @Environment(\.pageTitle) private var title
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         meta: Text? = nil, search: Binding<String>? = nil, searchPrompt: Text? = nil, showsDetail: Bool = false,
@@ -63,37 +62,50 @@ public struct ListPage<Commands: View, Rows: View, Detail: View>: View {
     }
 
     public var body: some View {
-        ZStack {
+        DrillStack(showsDetail: showsDetail, back: back) {
             rows
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .floatingBar(spacing: theme.density.length(Metrics.barPadding)) {
-                    PageHeader(title: title, meta: meta) {
-                        commands
-                        if let search {
-                            CapsuleSearchField(prompt: searchPrompt ?? Text(String(localized: "Search", bundle: .module)), text: search)
+                .floatingBarRoom(density: theme.density)
+        } detail: {
+            detail
+                .environment(\.detailBack, back)
+                .environment(\.collectsDrillHeader, true)
+        }
+        .overlayPreferenceValue(DrillHeaderKey.self, alignment: .top) { reported in
+            let detailHeader = showsDetail ? reported : nil
+            if !showsDetail || detailHeader != nil {
+                FloatingGroup {
+                    PageHeader(
+                        title: detailHeader?.title ?? title, subject: detailHeader?.subject, artwork: detailHeader?.artwork,
+                        meta: showsDetail ? nil : meta, back: detailHeader?.back ?? back
+                    ) {
+                        if let detailHeader {
+                            detailHeader.trailing
+                        } else {
+                            commands
+                            if let search {
+                                CapsuleSearchField(prompt: searchPrompt ?? Text(String(localized: "Search", bundle: .module)), text: search)
+                            }
+                        }
+                    }
+                    .transformEnvironment(\.self) { values in
+                        if let detailHeader {
+                            values = detailHeader.environment
+                            values.collectsDrillHeader = false
+                            values.onFloatingBar = floating
                         }
                     }
                 }
-                .opacity(showsDetail ? 0 : 1)
-                .disabled(showsDetail)
-                .allowsHitTesting(!showsDetail)
-                .accessibilityHidden(showsDetail)
-            if showsDetail {
-                detail
-                    .environment(\.detailBack, back)
-                    .transition(.opacity.combined(with: .offset(x: reduceMotion ? 0 : theme.density.length(Metrics.space12))))
-                    .onExitCommand(perform: back)
-                    .background {
-                        Button(String(localized: "Back", bundle: .module), action: back)
-                            .keyboardShortcut("[")
-                            .opacity(0)
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityHidden(true)
-                    }
+                .environment(\.onFloatingBar, floating)
             }
         }
-        .animation(theme.motion.easeOut(theme.motion.fold, reduceMotion: reduceMotion), value: showsDetail)
-        .preference(key: PageShowsDetail.self, value: showsDetail)
+        .transformPreference(DrillHeaderKey.self) { $0 = nil }
+        .modifier(DrillScope(value: showsDetail, showsDetail: showsDetail))
+    }
+
+    private var floating: Bool {
+        if #available(macOS 26, *) { return true }
+        return false
     }
 }
 
@@ -484,8 +496,8 @@ public enum ListRowRole: Sendable, Equatable {
     func fill(for interaction: RowInteraction, selected: Bool, in palette: Theme.Palette) -> Color {
         switch self {
         case .item where selected: palette.selected
-        case .button where interaction.pressed: palette.control
-        case .item, .button: interaction.hovering ? palette.hover : .clear
+        case .item where interaction.pressed, .button where interaction.pressed: palette.rowPressed
+        case .item, .button: interaction.hovering ? palette.rowHover : .clear
         case .static: .clear
         }
     }
@@ -542,7 +554,7 @@ public struct ListRow<Trailing: View, Actions: View>: View {
 
     public var body: some View {
         let isSelected = role == .item && selected
-        let margin = theme.groups == .card ? theme.density.length(Metrics.space10) : 0
+        let margin = theme.groups == .card ? theme.density.length(Metrics.space14) : 0
         let row =
             rowContent
             .modifier(RowSurface(selected: isSelected, radius: theme.radius.row, listRole: role))
@@ -628,6 +640,7 @@ public struct ListRow<Trailing: View, Actions: View>: View {
                 Group {
                     if let artwork {
                         ArtworkView(artwork, size: nested ? Metrics.nestedRowArtwork : Metrics.rowArtwork, badge: dot)
+                            .drillElement(.artwork)
                     } else if let dot {
                         StateDot(color: dot)
                     }
@@ -640,6 +653,7 @@ public struct ListRow<Trailing: View, Actions: View>: View {
                         .font(nested ? theme.type.font(.rowTitle, standardStyle: .callout) : theme.type.font(theme.type.rowTitle))
                         .lineLimit(1)
                         .truncationMode(truncation)
+                        .drillElement(.title)
                     if !meta.isEmpty {
                         Text(meta)
                             .textRole(.rowMeta)

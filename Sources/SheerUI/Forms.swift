@@ -177,8 +177,8 @@ private struct SettingsSection: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(section.content.enumerated()), id: \.offset) { index, row in
                         row
+                            .frame(maxWidth: .infinity, minHeight: length(Metrics.control), alignment: .leading)
                             .padding(.vertical, length(Metrics.space7))
-                            .frame(maxWidth: .infinity, minHeight: length(Metrics.formRowHeight), alignment: .leading)
                         if index < section.content.count - 1 {
                             Rectangle().fill(theme.palette.hairline).frame(height: 1)
                         }

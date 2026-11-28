@@ -186,11 +186,11 @@ struct ListsTests {
     func rolesResolvePointerFeedback(hovering: Bool, pressed: Bool) {
         let pointer = RowInteraction(hovering: hovering, pressed: pressed)
         let palette = Theme.standard.palette
-        let hover = hovering ? palette.hover : Color.clear
-        #expect(ListRowRole.item.fill(for: pointer, selected: false, in: palette) == hover)
+        let feedback = pressed ? palette.rowPressed : hovering ? palette.rowHover : Color.clear
+        #expect(ListRowRole.item.fill(for: pointer, selected: false, in: palette) == feedback)
         #expect(ListRowRole.item.fill(for: pointer, selected: true, in: palette) == palette.selected)
         for selected in [false, true] {
-            #expect(ListRowRole.button.fill(for: pointer, selected: selected, in: palette) == (pressed ? palette.control : hover))
+            #expect(ListRowRole.button.fill(for: pointer, selected: selected, in: palette) == feedback)
             #expect(ListRowRole.static.fill(for: pointer, selected: selected, in: palette) == .clear)
         }
     }
@@ -271,7 +271,7 @@ struct ListsTests {
         #expect(try size(row.compactListRows()).height == Metrics.nestedRowHeight)
         #expect(try size(ListRow { Color.red.frame(height: 72) }).height == 72)
         let image = try #require(ImageRenderer(content: ListRow { Color.red.frame(width: 300, height: 12) }).nsImage)
-        #expect(image.size.width == 320)
+        #expect(image.size.width == 300 + 2 * Metrics.space14)
     }
 
     @Test func customRowsLayOutMultipleViewsSideBySide() throws {
@@ -280,7 +280,7 @@ struct ListsTests {
             Color.blue.frame(width: 60, height: 12)
         }
         let image = try #require(ImageRenderer(content: row).nsImage)
-        #expect(image.size.width == 132)
+        #expect(image.size.width == 112 + 2 * Metrics.space14)
         #expect(image.size.height == Metrics.listRowHeight)
     }
 

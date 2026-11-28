@@ -1,9 +1,23 @@
 import SwiftUI
 
+struct DrillHeader {
+    let title: Text
+    let subject: Text
+    let artwork: Artwork?
+    let environment: EnvironmentValues
+    var id: AnyHashable? { environment.drillID }
+    let back: (() -> Void)?
+    let trailing: AnyView
+}
+
+struct DrillHeaderKey: PreferenceKey {
+    static var defaultValue: DrillHeader? { nil }
+    static func reduce(value: inout DrillHeader?, nextValue: () -> DrillHeader?) { value = value ?? nextValue() }
+}
+
 /// The first line of a page, written into the sheet rather than drawn as a bar: the page's name, or its views as capsule tabs when it has several, or the path to an opened row whose first step leads back and whose last carries the row's artwork; then its count, its commands as round glyphs and its search. Its empty space drags the window.
 public struct PageHeader<Trailing: View>: View {
     @Environment(\.theme) private var theme
-    @Environment(\.onFloatingBar) private var onFloatingBar
     let title: Text
     var subject: Text?
     var artwork: Artwork?
@@ -12,6 +26,9 @@ public struct PageHeader<Trailing: View>: View {
     @ViewBuilder let trailing: Trailing
     @Environment(\.pageAccessory) private var accessory
     @Environment(\.detailInWindow) private var inWindow
+
+    @Environment(\.collectsDrillHeader) private var collectsHeader
+    @Environment(\.self) private var environment
 
     public init(title: Text, subject: Text? = nil, artwork: Artwork? = nil, meta: Text? = nil, back: (() -> Void)? = nil, @ViewBuilder trailing: () -> Trailing)
     {
@@ -31,9 +48,25 @@ public struct PageHeader<Trailing: View>: View {
     }
 
     public var body: some View {
+        if collectsHeader, let subject, !inWindow, environment.isEnabled {
+            Color.clear
+                .frame(height: theme.density.pageHeaderExtent)
+                .allowsHitTesting(false)
+                .preference(
+                    key: DrillHeaderKey.self,
+                    value: DrillHeader(
+                        title: title, subject: subject, artwork: artwork, environment: environment, back: back,
+                        trailing: AnyView(HStack(spacing: theme.density.length(Metrics.space8)) { trailing })))
+        } else {
+            bar.transformEnvironment(\.drillID) { if collectsHeader { $0 = nil } }
+        }
+    }
+
+    private var bar: some View {
         let length = theme.density.length
-        HStack(spacing: length(Metrics.space14)) {
+        return HStack(spacing: length(Metrics.space14)) {
             location
+                .geometryGroup()
                 .foregroundStyle(theme.palette.ink)
             Spacer(minLength: length(Metrics.space12))
             HStack(spacing: length(Metrics.space8)) { trailing }
@@ -42,52 +75,49 @@ public struct PageHeader<Trailing: View>: View {
         .frame(height: length(Metrics.headerHeight))
         .padding(.leading, inWindow ? Metrics.windowHeaderInset : length(Metrics.pageInset))
         .padding(.trailing, length(Metrics.pageInset))
-        .padding(.top, length(inWindow ? Metrics.space7 : onFloatingBar ? Metrics.barPadding : Metrics.pageTop))
+        .padding(.top, length(Metrics.pageTop))
         .background { WindowDragArea() }
     }
 
     @ViewBuilder private var location: some View {
-        if let subject, !inWindow {
-            HStack(spacing: theme.density.length(Metrics.space8)) {
-                Button(action: { back?() }) {
-                    title.foregroundStyle(theme.palette.secondaryInk)
+        HStack(spacing: theme.density.length(subject == nil ? Metrics.space10 : Metrics.space8)) {
+            if subject == nil, let accessory {
+                accessory
+            } else if subject == nil || !inWindow {
+                title
+                    .fontWeight(subject == nil ? theme.type.pageTitle.weight : .regular)
+                    .foregroundStyle(subject == nil ? theme.palette.ink : theme.palette.secondaryInk)
+                    .contentTransition(environment.accessibilityReduceMotion ? .opacity : .interpolate)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityHidden(subject != nil)
+                    .overlay {
+                        if subject != nil {
+                            Button(action: { back?() }) { Color.clear.contentShape(.rect) }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(title)
+                                .help(Text("Back to \(title)", bundle: .module))
+                        }
+                    }
+            }
+            if let subject {
+                if !inWindow { Text(verbatim: "/").foregroundStyle(theme.palette.tertiaryInk) }
+                if let artwork {
+                    ArtworkView(artwork, size: Metrics.headerArtwork)
+                        .drillElement(.artwork)
                 }
-                .buttonStyle(.plain)
-                .help(Text("Back to \(title)", bundle: .module))
-                Text(verbatim: "/").foregroundStyle(theme.palette.tertiaryInk)
-                if let artwork { ArtworkView(artwork, size: Metrics.headerArtwork) }
                 subject
-                    .lineLimit(1)
                     .truncationMode(.middle)
+                    .drillElement(.title)
+            } else if let meta {
+                meta
+                    .textRole(.body)
+                    .foregroundStyle(theme.palette.secondaryInk)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
             }
-            .textRole(.pageTitle)
-        } else if let subject {
-            HStack(spacing: theme.density.length(Metrics.space8)) {
-                if let artwork { ArtworkView(artwork, size: Metrics.headerArtwork) }
-                subject
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            .textRole(.pageTitle)
-        } else {
-            HStack(alignment: .center, spacing: theme.density.length(Metrics.space10)) {
-                if let accessory {
-                    accessory
-                } else {
-                    title
-                        .textRole(.pageTitle)
-                        .accessibilityAddTraits(.isHeader)
-                }
-                if let meta {
-                    meta
-                        .textRole(.body)
-                        .foregroundStyle(theme.palette.secondaryInk)
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                }
-            }
-            .lineLimit(1)
         }
+        .textRole(.pageTitle)
+        .lineLimit(1)
     }
 }
 

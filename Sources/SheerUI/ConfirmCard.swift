@@ -32,10 +32,37 @@ public struct ConfirmCard<Field: View, Actions: View>: View {
                     .frame(height: theme.density.length(Metrics.control))
                     .background(theme.palette.group, in: .rect(cornerRadius: theme.radius.row, style: .continuous))
             }
-            HStack(spacing: theme.density.length(Metrics.space8)) { actions }
-                .buttonStyle(ConfirmButtonStyle())
-                .fixedSize()
-                .frame(maxWidth: .infinity, alignment: .trailing)
+            HStack(spacing: theme.density.length(Metrics.space8)) {
+                ForEach(subviews: actions) { action in
+                    action
+                        .accessibilityHidden(true)
+                        .backgroundPreferenceValue(ConfirmAnswers.self) { answers in
+                            GeometryReader { geometry in
+                                if answers.isEmpty {
+                                    Color.clear.accessibilityRepresentation { action }
+                                }
+                                ForEach(Array(answers.enumerated()), id: \.offset) { _, answer in
+                                    let frame = geometry[answer.bounds]
+                                    answer.button
+                                        .opacity(0)
+                                        .accessibilityHidden(false)
+                                        .accessibilityRepresentation {
+                                            if answers.count == 1 {
+                                                action.accessibilityAction(.default, answer.activate)
+                                            } else {
+                                                answer.button
+                                            }
+                                        }
+                                        .frame(width: frame.width, height: frame.height)
+                                        .position(x: frame.midX, y: frame.midY)
+                                }
+                            }
+                        }
+                }
+            }
+            .buttonStyle(ConfirmButtonStyle())
+            .fixedSize()
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(theme.density.length(Metrics.space20))
         .frame(minWidth: 340, alignment: .leading)
@@ -59,22 +86,44 @@ extension EnvironmentValues {
     @Entry fileprivate var answerConfirmCard: @MainActor () -> Void = {}
 }
 
+private struct ConfirmAnswers: PreferenceKey {
+    struct Answer {
+        let bounds: Anchor<CGRect>
+        let button: AnyView
+        let activate: @MainActor () -> Void
+    }
+    static var defaultValue: [Answer] { [] }
+    static func reduce(value: inout [Answer], nextValue: () -> [Answer]) { value += nextValue() }
+}
+
 private struct ConfirmButtonStyle: PrimitiveButtonStyle {
     @Environment(\.answerConfirmCard) private var answer
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.keyboardShortcut) private var shortcut
 
     func makeBody(configuration: Configuration) -> some View {
-        Button(role: configuration.role) {
+        let activate: @MainActor () -> Void = {
+            guard enabled else { return }
             configuration.trigger()
             answer()
-        } label: {
-            configuration.label
         }
-        .buttonStyle(CapsuleButtonStyle(weight: configuration.role == nil ? .ink : .plain, size: Metrics.rowControl))
+        let style = CapsuleButtonStyle(weight: configuration.role == nil ? .ink : .plain, size: Metrics.rowControl)
+        return Group(subviews: configuration.label) { labels in
+            let button = Button(role: configuration.role, action: activate) { ForEach(labels) { $0 } }
+                .buttonStyle(style)
+                .keyboardShortcut(shortcut)
+                .disabled(!enabled)
+                .accessibilityAction(.default, activate)
+            button
+                .anchorPreference(key: ConfirmAnswers.self, value: .bounds) { bounds in
+                    [.init(bounds: bounds, button: AnyView(button.focusable(false)), activate: activate)]
+                }
+        }
     }
 }
 
 /// Whether a question is up anywhere below, so controls outside the dimmed view can stand down while it is answered.
-private struct ConfirmCardShown: PreferenceKey {
+struct ConfirmCardShown: PreferenceKey {
     static let defaultValue = false
     static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }

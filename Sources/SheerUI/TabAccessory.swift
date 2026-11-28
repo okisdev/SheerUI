@@ -30,19 +30,24 @@ private struct TabAccessoryPlacement<Accessory: View>: ViewModifier {
     let accessory: Accessory
     @Environment(\.hostsTabAccessory) private var hosted
 
+    @Environment(\.isEnabled) private var enabled
+    @State private var confirmCardShown = false
+
     func body(content: Content) -> some View {
+        let page = content.onConfirmCardChange { confirmCardShown = $0 }
+        let controls = accessory.disabled(confirmCardShown || !enabled)
         if hosted {
-            content.preference(key: TabAccessoryKey.self, value: TabAccessory(id: id, view: AnyView(accessory)))
+            page.preference(key: TabAccessoryKey.self, value: TabAccessory(id: id, view: AnyView(controls)))
         } else {
             VStack(spacing: theme.density.length(Metrics.space10)) {
                 HStack(spacing: theme.density.length(Metrics.space8)) {
                     Spacer(minLength: 0)
-                    accessory
+                    controls
                 }
                 .buttonStyle(.circle)
                 .frame(height: theme.density.length(Metrics.control))
                 .padding(.horizontal, theme.density.length(Metrics.pageInset))
-                content
+                page
             }
         }
     }
