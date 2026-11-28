@@ -596,8 +596,9 @@ public struct ListRow<Trailing: View, Actions: View>: View {
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .help(disclosure.wrappedValue ? "Collapse" : "Expand")
-                .accessibilityLabel(disclosure.wrappedValue ? "Collapse" : "Expand")
+                .help(disclosure.wrappedValue ? String(localized: "Collapse", bundle: .module) : String(localized: "Expand", bundle: .module))
+                .accessibilityLabel(
+                    disclosure.wrappedValue ? String(localized: "Collapse", bundle: .module) : String(localized: "Expand", bundle: .module))
             } else if reservesDisclosure || disclosure != nil {
                 Color.clear.frame(width: length(Metrics.disclosureColumn), height: 1)
             }

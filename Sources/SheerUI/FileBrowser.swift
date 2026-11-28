@@ -199,11 +199,13 @@ public struct FileBrowser: View {
     }
 
     @ViewBuilder private func menu(for entry: FileBrowserEntry) -> some View {
-        Button(entry.isDirectory ? "Open Folder" : "Open") { activate(entry) }
+        Button(entry.isDirectory ? String(localized: "Open Folder", bundle: .module) : String(localized: "Open", bundle: .module)) {
+            activate(entry)
+        }
         if !entry.isDirectory {
             let apps = NSWorkspace.shared.urlsForApplications(toOpen: entry.url)
             if !apps.isEmpty {
-                Menu("Open With") {
+                Menu(String(localized: "Open With", bundle: .module)) {
                     ForEach(apps, id: \.self) { app in
                         Button(FileManager.default.displayName(atPath: app.path)) { model.open(entry, with: app) }
                     }

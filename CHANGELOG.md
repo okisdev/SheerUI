@@ -26,6 +26,7 @@
 - set colors, fonts, corners, density and motion across the library with `.theme(_:)` at the root
 - add avatars and stacks, fact tags, keyboard hints, a floating action bar and page summaries that wrap around inline views
 - `GroupedList.selection(_:order:)` moves through rows across groups with the arrow keys, scrolls the selection into view and opens the selected row with Return
+- the file browser's open commands and the disclosure button's label in every language
 
 ## 0.1.3
 
