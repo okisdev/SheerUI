@@ -25,6 +25,7 @@ extension View {
 }
 
 private struct TabAccessoryPlacement<Accessory: View>: ViewModifier {
+    @Environment(\.theme) var theme
     let id: String
     let accessory: Accessory
     @Environment(\.hostsTabAccessory) private var hosted
@@ -33,14 +34,14 @@ private struct TabAccessoryPlacement<Accessory: View>: ViewModifier {
         if hosted {
             content.preference(key: TabAccessoryKey.self, value: TabAccessory(id: id, view: AnyView(accessory)))
         } else {
-            VStack(spacing: 10) {
-                HStack(spacing: 8) {
+            VStack(spacing: theme.density.length(Metrics.space10)) {
+                HStack(spacing: theme.density.length(Metrics.space8)) {
                     Spacer(minLength: 0)
                     accessory
                 }
                 .buttonStyle(.circle)
-                .frame(height: Metrics.control)
-                .padding(.horizontal, Metrics.pageInset)
+                .frame(height: theme.density.length(Metrics.control))
+                .padding(.horizontal, theme.density.length(Metrics.pageInset))
                 content
             }
         }

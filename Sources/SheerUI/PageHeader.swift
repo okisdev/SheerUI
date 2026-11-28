@@ -2,6 +2,8 @@ import SwiftUI
 
 /// The first line of a page, written into the sheet rather than drawn as a bar: the page's name, or its views as capsule tabs when it has several, or the path to an opened row whose first step leads back and whose last carries the row's artwork; then its count, its commands as round glyphs and its search. Its empty space drags the window.
 public struct PageHeader<Trailing: View>: View {
+    @Environment(\.theme) private var theme
+    @Environment(\.onFloatingBar) private var onFloatingBar
     let title: Text
     var subject: Text?
     var artwork: Artwork?
@@ -29,60 +31,57 @@ public struct PageHeader<Trailing: View>: View {
     }
 
     public var body: some View {
-        HStack(spacing: 14) {
+        let length = theme.density.length
+        HStack(spacing: length(Metrics.space14)) {
             location
-            Spacer(minLength: 12)
-            HStack(spacing: 8) { trailing }
+                .foregroundStyle(theme.palette.ink)
+            Spacer(minLength: length(Metrics.space12))
+            HStack(spacing: length(Metrics.space8)) { trailing }
                 .buttonStyle(.circle)
         }
-        .frame(height: Metrics.headerHeight)
-        .padding(.leading, inWindow ? 84 : Metrics.pageInset)
-        .padding(.trailing, Metrics.pageInset)
-        .padding(.top, inWindow ? 7 : Metrics.pageTop)
-        .background {
-            Color.clear
-                .contentShape(.rect)
-                .gesture(WindowDragGesture())
-                .allowsWindowActivationEvents(true)
-        }
+        .frame(height: length(Metrics.headerHeight))
+        .padding(.leading, inWindow ? Metrics.windowHeaderInset : length(Metrics.pageInset))
+        .padding(.trailing, length(Metrics.pageInset))
+        .padding(.top, length(inWindow ? Metrics.space7 : onFloatingBar ? Metrics.barPadding : Metrics.pageTop))
+        .background { WindowDragArea() }
     }
 
     @ViewBuilder private var location: some View {
         if let subject, !inWindow {
-            HStack(spacing: 8) {
+            HStack(spacing: theme.density.length(Metrics.space8)) {
                 Button(action: { back?() }) {
-                    title.foregroundStyle(.secondary)
+                    title.foregroundStyle(theme.palette.secondaryInk)
                 }
                 .buttonStyle(.plain)
                 .help(Text("Back to \(title)", bundle: .module))
-                Text(verbatim: "/").foregroundStyle(.tertiary)
+                Text(verbatim: "/").foregroundStyle(theme.palette.tertiaryInk)
                 if let artwork { ArtworkView(artwork, size: Metrics.headerArtwork) }
                 subject
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            .font(.pageTitle)
+            .textRole(.pageTitle)
         } else if let subject {
-            HStack(spacing: 8) {
+            HStack(spacing: theme.density.length(Metrics.space8)) {
                 if let artwork { ArtworkView(artwork, size: Metrics.headerArtwork) }
                 subject
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            .font(.pageTitle)
+            .textRole(.pageTitle)
         } else {
-            HStack(alignment: .center, spacing: 10) {
+            HStack(alignment: .center, spacing: theme.density.length(Metrics.space10)) {
                 if let accessory {
                     accessory
                 } else {
                     title
-                        .font(.pageTitle)
+                        .textRole(.pageTitle)
                         .accessibilityAddTraits(.isHeader)
                 }
                 if let meta {
                     meta
-                        .font(.body)
-                        .foregroundStyle(.secondary)
+                        .textRole(.body)
+                        .foregroundStyle(theme.palette.secondaryInk)
                         .monospacedDigit()
                         .contentTransition(.numericText())
                 }

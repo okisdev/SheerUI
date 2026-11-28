@@ -1,6 +1,7 @@
 import SwiftUI
 
 public struct Figures<Content: View>: View {
+    @Environment(\.theme) private var theme
     private let content: Content
 
     public init(@ViewBuilder content: () -> Content) {
@@ -8,7 +9,11 @@ public struct Figures<Content: View>: View {
     }
 
     public var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 24, alignment: .topLeading)], alignment: .leading, spacing: 16) {
+        LazyVGrid(
+            columns: [
+                GridItem(.adaptive(minimum: theme.density.length(Metrics.figureWidth)), spacing: theme.density.length(Metrics.space24), alignment: .topLeading)
+            ], alignment: .leading, spacing: theme.density.length(Metrics.space16)
+        ) {
             content
         }
     }
@@ -46,37 +51,39 @@ public struct Figure: View {
 }
 
 private struct FigureContent: View {
+    @Environment(\.theme) var theme
     let label: Text
     let value: Text
     let detail: Text?
     let warning: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            label.font(.rowMeta).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: theme.density.length(Metrics.space3)) {
+            label.textRole(.rowMeta).foregroundStyle(theme.palette.secondaryInk)
             value
-                .font(.figure())
+                .font(theme.type.fixedFont(.figure, size: Theme.standard.type.figure.size))
                 .monospacedDigit()
                 .contentTransition(.numericText())
-                .foregroundStyle(warning ? ChartPalette.color(2) : AnyShapeStyle(.primary))
+                .foregroundStyle(warning ? theme.palette.warning : theme.palette.ink)
             if let detail {
-                detail.font(.rowMeta).foregroundStyle(.secondary)
+                detail.textRole(.rowMeta).foregroundStyle(theme.palette.secondaryInk)
             }
         }
         .lineLimit(1)
-        .padding(10)
-        .frame(minWidth: 150, maxWidth: .infinity, alignment: .topLeading)
-        .contentShape(.rect(cornerRadius: 10))
+        .padding(theme.density.length(Metrics.space10))
+        .frame(minWidth: theme.density.length(Metrics.figureWidth), maxWidth: .infinity, alignment: .topLeading)
+        .contentShape(.rect(cornerRadius: theme.radius.row))
         .accessibilityElement(children: .combine)
     }
 }
 
 private struct FigureButtonStyle: ButtonStyle {
+    @Environment(\.theme) var theme
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(.hoverFill.opacity(hovering || configuration.isPressed ? 1 : 0), in: .rect(cornerRadius: 10))
+            .background(theme.palette.hover.opacity(hovering || configuration.isPressed ? 1 : 0), in: .rect(cornerRadius: theme.radius.row))
             .onHover { hovering = $0 }
     }
 }

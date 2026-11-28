@@ -4,6 +4,28 @@ import Testing
 @testable import SheerUI
 
 struct SidebarTests {
+    @Test(arguments: [(1, Font.TextStyle.subheadline, 11.0), (2, .body, 13), (3, .title3, 15)])
+    func sidebarFontsFollowSystemIconSize(mode: Int, style: Font.TextStyle, points: CGFloat) {
+        #expect(SidebarScale(mode: mode, theme: .standard).font == .system(style).weight(.regular))
+
+        var theme = Theme.standard
+        theme.type.family = "Helvetica Neue"
+        #expect(SidebarScale(mode: mode, theme: theme).font == .custom("Helvetica Neue", size: points, relativeTo: style).weight(.regular))
+    }
+
+    @Test(arguments: [false, true])
+    func sidebarHoverKeepsTheSelectionFill(selected: Bool) {
+        var palette = Theme.Palette()
+        palette.hover = .red
+        palette.selected = .green
+        palette.control = .blue
+        for hovering in [false, true] {
+            let row = RowInteraction(hovering: hovering)
+            #expect(row.fill(in: palette, selected: selected) == (selected ? palette.selected : .clear))
+            #expect(RowInteraction(hovering: hovering, pressed: true).fill(in: palette, selected: selected) == palette.control)
+        }
+    }
+
     @Test func fixedWidthIgnoresDrags() {
         #expect(SidebarWidth.fixed.clamped(400) == Metrics.sidebarWidth)
         #expect(SidebarWidth.fixed(240).clamped(100) == 240)

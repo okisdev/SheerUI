@@ -1,0 +1,118 @@
+import SwiftUI
+
+/// A month of days to pick one from, paged by month: the chosen day is filled with the accent, today is set in it, and days before `minimum` cannot be chosen. Choosing a day keeps the selection's time of day.
+public struct MonthCalendar: View {
+    @Binding private var selection: Date
+    private let minimum: Date?
+    @State private var month: Date
+    @Environment(\.theme) private var theme
+    @Environment(\.calendar) private var calendar
+
+    public init(selection: Binding<Date>, minimum: Date? = nil) {
+        _selection = selection
+        self.minimum = minimum
+        _month = State(initialValue: Calendar.current.dateInterval(of: .month, for: selection.wrappedValue)?.start ?? selection.wrappedValue)
+    }
+
+    public var body: some View {
+        let cell = theme.density.length(30)
+        VStack(spacing: theme.density.length(6)) {
+            HStack {
+                Text(month, format: .dateTime.month(.wide).year()).textRole(.sectionLabel)
+                Spacer()
+                Button(String(localized: "Previous Month", bundle: .module), systemImage: "chevron.left") { page(-1) }
+                    .disabled(minimum.map { month <= $0 } ?? false)
+                Button(String(localized: "Next Month", bundle: .module), systemImage: "chevron.right") { page(1) }
+            }
+            .buttonStyle(.circle(size: Metrics.rowControl))
+            .padding(.leading, theme.density.length(6))
+            Grid(horizontalSpacing: 2, verticalSpacing: 2) {
+                GridRow {
+                    ForEach(Array(weekdays.enumerated()), id: \.offset) { _, symbol in
+                        Text(symbol).textRole(.caption).foregroundStyle(theme.palette.tertiaryInk).frame(width: cell)
+                    }
+                }
+                ForEach(weeks, id: \.self) { week in
+                    GridRow {
+                        ForEach(week.indices, id: \.self) { index in
+                            let day = week[index]
+                            if let day {
+                                DayCell(
+                                    day: day, size: cell, selected: calendar.isDate(day, inSameDayAs: selection), today: calendar.isDateInToday(day),
+                                    enabled: minimum.map { calendar.startOfDay(for: $0) <= day } ?? true
+                                ) { choose(day) }
+                            } else {
+                                Color.clear.frame(width: cell, height: cell)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .fixedSize()
+    }
+
+    private var weekdays: [String] {
+        let symbols = calendar.veryShortStandaloneWeekdaySymbols
+        let first = calendar.firstWeekday - 1
+        return Array(symbols[first...] + symbols[..<first])
+    }
+
+    /// The month's days by week, with nil before the first and after the last so each week has seven places.
+    private var weeks: [[Date?]] {
+        guard let days = calendar.range(of: .day, in: .month, for: month) else { return [] }
+        let lead = (calendar.component(.weekday, from: month) - calendar.firstWeekday + 7) % 7
+        var cells: [Date?] = Array(repeating: nil, count: lead)
+        cells += days.compactMap { calendar.date(byAdding: .day, value: $0 - 1, to: month) }
+        cells += Array(repeating: nil, count: (7 - cells.count % 7) % 7)
+        return stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<$0 + 7]) }
+    }
+
+    private func page(_ step: Int) {
+        if let next = calendar.date(byAdding: .month, value: step, to: month) { month = next }
+    }
+
+    private func choose(_ day: Date) {
+        let time = calendar.dateComponents([.hour, .minute], from: selection)
+        selection = calendar.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: 0, of: day) ?? day
+    }
+}
+
+private struct DayCell: View {
+    let day: Date
+    let size: CGFloat
+    let selected: Bool
+    let today: Bool
+    let enabled: Bool
+    let action: () -> Void
+    @Environment(\.theme) private var theme
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(day, format: .dateTime.day())
+                .textRole(.body)
+                .monospacedDigit()
+                .fontWeight(today || selected ? .semibold : .regular)
+                .foregroundStyle(
+                    selected
+                        ? AnyShapeStyle(.white)
+                        : !enabled ? AnyShapeStyle(theme.palette.tertiaryInk) : today ? theme.palette.accentStyle : AnyShapeStyle(theme.palette.ink)
+                )
+                .frame(width: size, height: size)
+                .background {
+                    if selected {
+                        Circle().fill(theme.palette.accentStyle)
+                    } else if hovering && enabled {
+                        Circle().fill(theme.palette.hover)
+                    }
+                }
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .onHover { hovering = $0 }
+        .accessibilityLabel(Text(day, format: .dateTime.weekday(.wide).month(.wide).day()))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}

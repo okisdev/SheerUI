@@ -2,7 +2,9 @@ import SwiftUI
 
 /// A round glyph button on a soft fill: the page header's and a row's commands. Its title is the help tag and the VoiceOver label.
 public struct CircleButtonStyle: ButtonStyle {
-    var size: CGFloat = Metrics.control
+    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var size: CGFloat
     var selected = false
     @Environment(\.isEnabled) private var enabled
     @State private var hovering = false
@@ -15,22 +17,38 @@ public struct CircleButtonStyle: ButtonStyle {
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .labelStyle(.iconOnly)
-            .font(.system(size: size * 0.42, weight: .medium))
-            .foregroundStyle(selected ? AnyShapeStyle(.tint) : enabled ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
-            .frame(width: size, height: size)
-            .background(fill(pressed: configuration.isPressed), in: .circle)
+            .font(.system(size: theme.density.dimension(size) * 0.42, weight: .medium))
+            .foregroundStyle(selected ? theme.palette.accentStyle : AnyShapeStyle(enabled ? theme.palette.ink : theme.palette.tertiaryInk))
+            .frame(width: theme.density.dimension(size), height: theme.density.dimension(size))
+            .modifier(CircleGround(fill: fill(pressed: configuration.isPressed), selected: selected))
             .scaleEffect(configuration.isPressed ? 0.94 : 1)
             .contentShape(.circle)
-            .animation(.easeOut(duration: 0.12), value: hovering)
-            .animation(.easeOut(duration: 0.15), value: selected)
-            .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+            .animation(theme.motion.easeOut(theme.motion.hover, reduceMotion: reduceMotion), value: hovering)
+            .animation(theme.motion.easeOut(theme.motion.hover * 1.25, reduceMotion: reduceMotion), value: selected)
+            .animation(theme.motion.easeOut(theme.motion.press, reduceMotion: reduceMotion), value: configuration.isPressed)
             .onHover { hovering = $0 }
             .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func fill(pressed: Bool) -> AnyShapeStyle {
-        if selected { return AnyShapeStyle(.tint.opacity(pressed ? 0.24 : hovering ? 0.2 : 0.15)) }
-        return AnyShapeStyle(Color.primary.opacity(pressed ? 0.14 : hovering && enabled ? 0.1 : 0.06))
+        if selected { return AnyShapeStyle(theme.palette.accentStyle.opacity(pressed ? 0.24 : hovering ? 0.2 : 0.15)) }
+        return AnyShapeStyle(theme.palette.controlFill(pressed: pressed, hovering: hovering && enabled))
+    }
+}
+
+/// A round button's ground: its fill, or on a floating bar interactive glass, tinted with the accent when selected.
+private struct CircleGround: ViewModifier {
+    let fill: AnyShapeStyle
+    let selected: Bool
+    @Environment(\.onFloatingBar) private var onFloatingBar
+    @Environment(\.theme) private var theme
+
+    func body(content: Content) -> some View {
+        if onFloatingBar, #available(macOS 26, *) {
+            content.glassEffect(selected ? .regular.tint(theme.palette.accent ?? .accentColor).interactive() : .regular.interactive(), in: .circle)
+        } else {
+            content.background(fill, in: .circle)
+        }
     }
 }
 
@@ -41,8 +59,10 @@ extension ButtonStyle where Self == CircleButtonStyle {
     public static func circle(selected: Bool) -> CircleButtonStyle { CircleButtonStyle(selected: selected) }
 }
 
-/// A capsule button: soft for most commands, accented for emphasis, or filled with ink to complete a task.
+/// A capsule button: soft for most commands, accented for emphasis, or filled with ink to complete a task. A soft capsule for a destructive role sets its title in the danger color.
 public struct CapsuleButtonStyle: ButtonStyle {
+    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     public enum Weight: Sendable { case plain, prominent, ink }
 
     var weight: Weight
@@ -62,29 +82,29 @@ public struct CapsuleButtonStyle: ButtonStyle {
     public func makeBody(configuration: Configuration) -> some View {
         let foreground: AnyShapeStyle =
             switch weight {
-            case .plain: AnyShapeStyle(.primary)
-            case .prominent: AnyShapeStyle(.white)
-            case .ink: AnyShapeStyle(Color(nsColor: .textBackgroundColor))
+            case .plain: AnyShapeStyle(configuration.role == .destructive ? theme.palette.danger : theme.palette.ink)
+            case .prominent: AnyShapeStyle(theme.palette.sheet == Theme.standard.palette.sheet ? .white : theme.palette.sheet)
+            case .ink: AnyShapeStyle(theme.palette.sheet)
             }
         return configuration.label
-            .font(.body.weight(.medium))
+            .font(theme.type.font(.body, standardWeight: .medium))
             .foregroundStyle(foreground)
-            .padding(.horizontal, size < Metrics.control ? 12 : 16)
-            .frame(height: size)
+            .padding(.horizontal, theme.density.length(size < Metrics.control ? Metrics.space12 : Metrics.space16))
+            .frame(height: theme.density.dimension(size))
             .background(fill(pressed: configuration.isPressed), in: .capsule)
             .opacity(enabled ? 1 : weight == .ink ? 0.4 : 0.45)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .contentShape(.capsule)
-            .animation(.easeOut(duration: 0.12), value: hovering)
-            .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+            .animation(theme.motion.easeOut(theme.motion.hover, reduceMotion: reduceMotion), value: hovering)
+            .animation(theme.motion.easeOut(theme.motion.press, reduceMotion: reduceMotion), value: configuration.isPressed)
             .onHover { hovering = $0 }
     }
 
     private func fill(pressed: Bool) -> AnyShapeStyle {
         switch weight {
-        case .plain: AnyShapeStyle(Color.primary.opacity(pressed ? 0.14 : hovering ? 0.1 : 0.06))
-        case .prominent: AnyShapeStyle(.tint.opacity(pressed ? 0.8 : hovering ? 0.92 : 1))
-        case .ink: AnyShapeStyle(Color.primary.opacity(pressed ? 0.8 : hovering ? 0.92 : 1))
+        case .plain: AnyShapeStyle(theme.palette.controlFill(pressed: pressed, hovering: hovering))
+        case .prominent: AnyShapeStyle(theme.palette.accentStyle.opacity(pressed ? 0.8 : hovering ? 0.92 : 1))
+        case .ink: AnyShapeStyle(theme.palette.ink.opacity(pressed ? 0.8 : hovering ? 0.92 : 1))
         }
     }
 }
@@ -98,25 +118,34 @@ extension ButtonStyle where Self == CapsuleButtonStyle {
 
 /// The page's search: a capsule field that Command F focuses and Escape clears.
 public struct CapsuleSearchField: View {
+    @Environment(\.theme) private var theme
     let prompt: Text
     @Binding var text: String
-    var width: CGFloat = 220
+    private var width: CGFloat?
     @FocusState private var focused: Bool
 
-    public init(prompt: LocalizedStringKey, text: Binding<String>, width: CGFloat = 220) {
+    public init(prompt: LocalizedStringKey, text: Binding<String>, width: CGFloat) {
         self.init(prompt: Text(prompt), text: text, width: width)
     }
 
-    public init(prompt: Text, text: Binding<String>, width: CGFloat = 220) {
-        self.prompt = prompt
-        self._text = text
+    public init(prompt: LocalizedStringKey, text: Binding<String>) {
+        self.init(prompt: Text(prompt), text: text)
+    }
+
+    public init(prompt: Text, text: Binding<String>, width: CGFloat) {
+        self.init(prompt: prompt, text: text)
         self.width = width
     }
 
+    public init(prompt: Text, text: Binding<String>) {
+        self.prompt = prompt
+        self._text = text
+    }
+
     public var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: theme.density.length(Metrics.space6)) {
             Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(theme.palette.secondaryInk)
                 .accessibilityHidden(true)
             TextField(text: $text, prompt: prompt) { prompt }
                 .textFieldStyle(.plain)
@@ -128,27 +157,30 @@ public struct CapsuleSearchField: View {
                 Button(String(localized: "Clear Search", bundle: .module), systemImage: "xmark.circle.fill") { text = "" }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.plain)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(theme.palette.tertiaryInk)
                     .help(String(localized: "Clear Search", bundle: .module))
             }
         }
-        .padding(.horizontal, 12)
-        .frame(width: width, height: Metrics.control)
-        .background(Color.primary.opacity(focused ? 0.08 : 0.06), in: .capsule)
+        .padding(.horizontal, theme.density.length(Metrics.space12))
+        .textRole(.body)
+        .foregroundStyle(theme.palette.ink)
+        .frame(width: width ?? theme.density.length(Metrics.searchWidth), height: theme.density.length(Metrics.control))
+        .controlGround(focused ? theme.palette.selected : theme.palette.control, in: .capsule, interactive: false, emphasized: focused)
         .background {
             Button(String(localized: "Find", bundle: .module)) { focused = true }
                 .keyboardShortcut("f")
-                .opacity(0)
+                .hidden()
                 .accessibilityElement(children: .ignore)
                 .accessibilityHidden(true)
         }
     }
 }
 
-/// Views of one subject as capsule segments: the chosen one on a raised fill.
+/// Views of one subject as capsule segments: the chosen one on the selection fill.
 public struct CapsuleTabs<Value: Hashable>: View {
+    @Environment(\.theme) private var theme
     var label: Text?
-    let options: [(value: Value, title: Text)]
+    private let options: [(value: Value, title: Text, count: Int?)]
     @Binding var selection: Value
     var size: CGFloat
     @Namespace private var namespace
@@ -170,6 +202,14 @@ public struct CapsuleTabs<Value: Hashable>: View {
     }
 
     public init(options: [(value: Value, title: Text)], selection: Binding<Value>, size: CGFloat = Metrics.control) {
+        self.init(options: options.map { ($0.value, $0.title, nil) }, selection: selection, size: size)
+    }
+
+    public init(options: [(value: Value, title: LocalizedStringKey, count: Int?)], selection: Binding<Value>, size: CGFloat = Metrics.control) {
+        self.init(options: options.map { ($0.value, Text($0.title), $0.count) }, selection: selection, size: size)
+    }
+
+    public init(options: [(value: Value, title: Text, count: Int?)], selection: Binding<Value>, size: CGFloat = Metrics.control) {
         self.options = options
         self._selection = selection
         self.size = size
@@ -192,40 +232,41 @@ public struct CapsuleTabs<Value: Hashable>: View {
     }
 
     private var tabs: some View {
-        HStack(spacing: 2) {
-            ForEach(Array(options.enumerated()), id: \.offset) { _, option in
+        HStack(spacing: theme.density.length(Metrics.space2)) {
+            ForEach(options, id: \.value) { option in
                 let chosen = option.value == selection
                 Button {
-                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { selection = option.value }
+                    withAnimation(reduceMotion ? nil : .snappy(duration: theme.motion.fold)) { selection = option.value }
                 } label: {
-                    option.title
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(chosen ? .primary : .secondary)
-                        .padding(.horizontal, 14)
-                        .frame(height: size - 4)
-                        .background {
-                            if chosen {
-                                Capsule()
-                                    .fill(Color(nsColor: .controlBackgroundColor))
-                                    .shadow(color: .black.opacity(0.08), radius: 1, y: 0.5)
-                                    .matchedGeometryEffect(id: "tab", in: namespace)
-                            }
+                    HStack(spacing: theme.density.length(Metrics.space4)) {
+                        option.title
+                        if let count = option.count {
+                            Text(count, format: .number)
+                                .monospacedDigit()
+                                .foregroundStyle(RowSecondaryInk(resting: theme.palette.tertiaryInk))
                         }
-                        .contentShape(.capsule)
+                    }
+                    .font(theme.type.font(.body, standardWeight: .medium))
+                    .foregroundStyle(RowSecondaryInk(resting: chosen ? theme.palette.ink : nil))
+                    .padding(.horizontal, theme.density.length(Metrics.space14))
+                    .frame(height: theme.density.dimension(size) - 2 * theme.density.length(Metrics.space2))
+                    .contentShape(.capsule)
                 }
                 .buttonStyle(.plain)
+                .modifier(RowSurface(selected: chosen, radius: theme.density.dimension(size) / 2, namespace: namespace))
                 .accessibilityAddTraits(chosen ? .isSelected : [])
             }
         }
-        .padding(2)
-        .frame(height: size)
-        .background(Color.primary.opacity(0.06), in: .capsule)
+        .padding(theme.density.length(Metrics.space2))
+        .frame(height: theme.density.dimension(size))
+        .controlGround(theme.palette.control, in: .capsule, interactive: false)
         .fixedSize()
     }
 }
 
 /// The page's one finishing move, floating at the foot of the sheet beside the figure it acts on.
 public struct ActionCapsule<Content: View>: View {
+    @Environment(\.theme) private var theme
     @ViewBuilder let content: Content
 
     public init(@ViewBuilder content: () -> Content) {
@@ -233,12 +274,12 @@ public struct ActionCapsule<Content: View>: View {
     }
 
     public var body: some View {
-        HStack(spacing: 12) { content }
-            .padding(.leading, 20)
-            .padding(.trailing, 6)
-            .padding(.vertical, 6)
-            .background(.sheet, in: .capsule)
-            .overlay(Capsule().strokeBorder(.hairline))
-            .shadow(color: .black.opacity(0.12), radius: 16, y: 6)
+        HStack(spacing: theme.density.length(Metrics.space12)) { content }
+            .defaultTextRole(.body, theme: theme)
+            .foregroundStyle(theme.palette.ink)
+            .padding(.leading, theme.density.length(Metrics.space20))
+            .padding(.trailing, theme.density.length(Metrics.space6))
+            .padding(.vertical, theme.density.length(Metrics.space6))
+            .floatingSurface(Capsule(), shadow: 16)
     }
 }

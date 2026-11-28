@@ -2,6 +2,8 @@ import SwiftUI
 
 /// The rows of a sidebar, parted into groups by space and moved through with the arrow keys.
 public struct SidebarList<Item: Hashable, Rows: View>: View {
+    @Environment(\.theme) private var theme
+    @Environment(\.sidebarHeaderCenter) private var headerCenter
     @Binding private var selection: Item
     @FocusState private var focused: Bool
     private let order: [Item]
@@ -15,11 +17,12 @@ public struct SidebarList<Item: Hashable, Rows: View>: View {
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: theme.density.length(Metrics.space12)) {
                 rows
             }
-            .padding(.horizontal, 10)
-            .padding(.bottom, 10)
+            .padding(.horizontal, theme.density.length(Metrics.space10))
+            .padding(.top, max(0, headerCenter - theme.density.length(Metrics.sidebarRowHeight) / 2))
+            .padding(.bottom, theme.density.length(Metrics.space10))
         }
         .scrollIndicators(.never)
         .focusable()
@@ -34,36 +37,48 @@ public struct SidebarList<Item: Hashable, Rows: View>: View {
     }
 
     nonisolated static func step(from selection: Item, in order: [Item], direction: MoveCommandDirection) -> Item {
-        guard let index = order.firstIndex(of: selection) else { return selection }
-        switch direction {
-        case .up where index > 0: return order[index - 1]
-        case .down where index < order.count - 1: return order[index + 1]
-        default: return selection
-        }
+        steppedSelection(from: selection, in: order, direction: direction, startAtEdge: false) ?? selection
     }
+}
+
+func steppedSelection<ID: Equatable>(from selection: ID?, in order: [ID], direction: MoveCommandDirection, startAtEdge: Bool = true) -> ID? {
+    guard direction == .up || direction == .down else { return selection }
+    guard let selection, let index = order.firstIndex(of: selection) else {
+        guard startAtEdge else { return selection }
+        return direction == .up ? order.last : order.first
+    }
+    return order[direction == .up ? max(0, index - 1) : min(order.count - 1, index + 1)]
 }
 
 /// The sizes a sidebar row takes from the Sidebar icon size chosen in System Settings > Appearance, as the system's own sidebars do.
-private struct SidebarScale {
+struct SidebarScale {
     let font: Font
     let height: CGFloat
 
-    init(mode: Int) {
+    init(mode: Int, theme: Theme) {
+        let style: Font.TextStyle
         switch mode {
-        case 1: (font, height) = (.subheadline, 26)
-        case 3: (font, height) = (.title3, 38)
-        default: (font, height) = (.navigation, Metrics.sidebarRowHeight)
+        case 1: (style, height) = (.subheadline, Metrics.rowControl)
+        case 3: (style, height) = (.title3, Metrics.sidebarLargeRow)
+        default: (style, height) = (.body, Metrics.sidebarRowHeight)
         }
+        var role = theme.type.navigation
+        let standard = Theme.standard.type.navigation
+        if role.relativeTo == standard.relativeTo {
+            role.relativeTo = style
+            if role.size == standard.size { role.size = Theme.TypeScale.systemSize(style) }
+        }
+        font = theme.type.font(role)
     }
 }
 
-/// The look of a sidebar row without its action, so a button and a menu share it: a 22 wide leading column, the title, an optional trailing view, on a neutral fill while selected or hovered.
+/// The look of a sidebar row without its action, so a button and a menu share it: a 22 wide leading column, the title, an optional trailing view, on a neutral fill while selected.
 public struct SidebarRowLabel<Leading: View, Trailing: View>: View {
+    @Environment(\.theme) private var theme
     let title: Text
     let selected: Bool
     @ViewBuilder let leading: Leading
     @ViewBuilder let trailing: Trailing
-    @State private var hovering = false
     @AppStorage("NSTableViewDefaultSizeMode") private var sizeMode = 2
 
     public init(title: LocalizedStringKey, selected: Bool, @ViewBuilder leading: () -> Leading, @ViewBuilder trailing: () -> Trailing) {
@@ -78,27 +93,23 @@ public struct SidebarRowLabel<Leading: View, Trailing: View>: View {
     }
 
     public var body: some View {
-        let scale = SidebarScale(mode: sizeMode)
-        HStack(spacing: 8) {
+        let length = theme.density.length
+        let scale = SidebarScale(mode: sizeMode, theme: theme)
+        HStack(spacing: length(Metrics.space8)) {
             leading
                 .font(scale.font)
-                .foregroundStyle(selected ? .primary : .secondary)
-                .frame(width: 22)
+                .frame(width: length(Metrics.settingsIcon))
             title
                 .font(scale.font)
-                .foregroundStyle(selected ? .primary : .secondary)
                 .lineLimit(1)
-            Spacer(minLength: 4)
-            trailing
+            Spacer(minLength: length(Metrics.space4))
+            trailing.defaultTextRole(.navigation, theme: theme)
         }
-        .fontWeight(selected ? .medium : .regular)
-        .padding(.horizontal, 10)
-        .frame(height: scale.height)
-        .background(selected ? Color.primary.opacity(0.08) : hovering ? Color.primary.opacity(0.04) : .clear, in: .rect(cornerRadius: 9))
-        .contentShape(.rect(cornerRadius: 9))
-        .animation(.easeOut(duration: 0.12), value: hovering)
-        .animation(.easeOut(duration: 0.16), value: selected)
-        .onHover { hovering = $0 }
+        .foregroundStyle(RowSecondaryInk(resting: selected ? theme.palette.ink : nil))
+        .fontWeight(theme.type.navigation.weight == .regular && selected ? .medium : theme.type.navigation.weight)
+        .padding(.horizontal, length(Metrics.space10))
+        .frame(height: length(scale.height))
+        .modifier(RowSurface(selected: selected, radius: theme.radius.sidebarRow))
     }
 }
 
@@ -156,4 +167,9 @@ extension SidebarRow where Trailing == EmptyView {
     public init(title: Text, systemImage: String, selected: Bool, action: @escaping () -> Void) {
         self.init(title: title, systemImage: systemImage, selected: selected, action: action) { EmptyView() }
     }
+}
+
+extension EnvironmentValues {
+    /// How far below the sidebar's top the content's page header is centred, in the content's density, so the sidebar's first row lines up with it whatever density the sidebar itself uses.
+    @Entry var sidebarHeaderCenter = Metrics.barInset + Metrics.control / 2
 }

@@ -2,6 +2,8 @@ import SwiftUI
 
 /// A sheet that completes something: its title over one line saying what it makes, level with the sheet's corner like a page header, the form as cards sized to what it holds (scrolling only past the window's reach), then a footer with at most one secondary command on the leading side and Cancel (or the sheet's own word for leaving, such as Later) and the one finishing command on the trailing side. Escape cancels and Return finishes; while it works, the footer shows the work and the sheet cannot be dismissed.
 public struct FormSheet<Content: View, Secondary: View>: View {
+    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: Text
     var subtitle: Text?
     let action: Text
@@ -43,17 +45,18 @@ public struct FormSheet<Content: View, Secondary: View>: View {
     }
 
     public var body: some View {
+        let length = theme.density.length
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 1) {
-                title.font(.headline).lineLimit(1)
+            VStack(alignment: .leading, spacing: length(Metrics.space1)) {
+                title.foregroundStyle(theme.palette.ink).font(theme.type.sectionFont).lineLimit(1)
                 if let subtitle {
-                    subtitle.font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    subtitle.textRole(.rowMeta).foregroundStyle(theme.palette.secondaryInk).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .frame(minHeight: Metrics.control)
-            .padding(.horizontal, Metrics.pageInset)
-            .padding(.top, Metrics.pageInset)
-            .padding(.bottom, 16)
+            .frame(minHeight: length(Metrics.control))
+            .padding(.horizontal, length(Metrics.pageInset))
+            .padding(.top, length(Metrics.pageInset))
+            .padding(.bottom, length(Metrics.space16))
             ScrollView {
                 content
                     .environment(\.cardsFormEmbedded, true)
@@ -66,15 +69,15 @@ public struct FormSheet<Content: View, Secondary: View>: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: min(max(contentHeight, 1), 560))
-            HStack(spacing: 8) {
+            HStack(spacing: length(Metrics.space8)) {
                 secondary
                     .buttonStyle(.capsule)
                     .disabled(working != nil)
-                Spacer(minLength: 12)
+                Spacer(minLength: length(Metrics.space12))
                 if let working {
-                    HStack(spacing: 8) {
+                    HStack(spacing: length(Metrics.space8)) {
                         DotMatrix()
-                        working.font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        working.font(theme.type.font(.body, standardStyle: .callout)).foregroundStyle(theme.palette.secondaryInk).lineLimit(1)
                     }
                     .transition(.opacity)
                 }
@@ -91,13 +94,13 @@ public struct FormSheet<Content: View, Secondary: View>: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canFinish || working != nil)
             }
-            .padding(.horizontal, Metrics.pageInset)
-            .padding(.top, 20)
-            .padding(.bottom, Metrics.pageInset)
-            .animation(.easeOut(duration: 0.15), value: working != nil)
+            .padding(.horizontal, length(Metrics.pageInset))
+            .padding(.top, length(Metrics.space20))
+            .padding(.bottom, length(Metrics.pageInset))
+            .animation(theme.motion.easeOut(theme.motion.hover * 1.25, reduceMotion: reduceMotion), value: working != nil)
         }
         .frame(width: width)
-        .background(.sheet)
+        .background(theme.palette.sheet)
         .interactiveDismissDisabled(working != nil)
     }
 }
@@ -128,6 +131,7 @@ extension FormSheet where Secondary == EmptyView {
 
 /// A text setting in a card: the label leading and a borderless field trailing, its text in the primary ink.
 public struct FieldRow: View {
+    @Environment(\.theme) private var theme
     let title: Text
     @Binding var text: String
     var prompt: String
@@ -153,18 +157,22 @@ public struct FieldRow: View {
                 .labelsHidden()
                 .textFieldStyle(.plain)
                 .multilineTextAlignment(.trailing)
-                .font(monospaced ? .body.monospaced() : .body)
-                .foregroundStyle(.primary)
+                .monospaced(monospaced)
+                .foregroundStyle(theme.palette.ink)
                 .focused($focused)
         } label: {
             title
         }
+        .textRole(.body)
+        .foregroundStyle(theme.palette.ink)
         .onAppear { if autofocus { focused = true } }
     }
 }
 
 /// How far a long piece of work has come: a thin capsule track filled to the fraction, with one meta line under it.
 public struct ProgressLine: View {
+    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let fraction: Double?
     let status: String
 
@@ -174,21 +182,21 @@ public struct ProgressLine: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: theme.density.length(Metrics.space6)) {
             GeometryReader { proxy in
                 Capsule()
-                    .fill(Color.primary.opacity(0.08))
+                    .fill(theme.palette.selected)
                     .overlay(alignment: .leading) {
                         Capsule()
-                            .fill(.tint)
+                            .fill(theme.palette.accentStyle)
                             .frame(width: proxy.size.width * min(1, max(0, fraction ?? 0)))
-                            .animation(.easeOut(duration: 0.25), value: fraction)
+                            .animation(theme.motion.easeOut(theme.motion.sheet, reduceMotion: reduceMotion), value: fraction)
                     }
             }
-            .frame(height: 4)
+            .frame(height: theme.density.length(Metrics.space4))
             Text(status)
-                .font(.rowMeta)
-                .foregroundStyle(.secondary)
+                .textRole(.rowMeta)
+                .foregroundStyle(theme.palette.secondaryInk)
                 .monospacedDigit()
                 .lineLimit(1)
         }

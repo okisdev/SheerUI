@@ -9,6 +9,7 @@ func nonnegativeValue(_ value: Double) -> Double {
 }
 
 public struct Meter: View {
+    @Environment(\.theme) private var theme
     private let value: Double
     private let warning: Bool
 
@@ -20,11 +21,11 @@ public struct Meter: View {
     public var body: some View {
         GeometryReader { geometry in
             Capsule()
-                .fill(warning ? ChartPalette.color(2) : ChartPalette.color(0))
+                .fill(warning ? AnyShapeStyle(theme.palette.warning) : theme.palette.accentStyle)
                 .frame(width: geometry.size.width * clampedFraction(value))
         }
-        .frame(height: 4)
-        .background(.controlFill, in: .capsule)
+        .frame(height: theme.density.length(Metrics.space4))
+        .background(theme.palette.control, in: .capsule)
         .clipShape(.capsule)
         .accessibilityElement(children: .ignore)
         .accessibilityValue(Text(clampedFraction(value), format: .percent))
@@ -32,6 +33,7 @@ public struct Meter: View {
 }
 
 public struct ShareBar: View {
+    @Environment(\.theme) private var theme
     private let fraction: Double
 
     public init(fraction: Double) {
@@ -39,7 +41,7 @@ public struct ShareBar: View {
     }
 
     public var body: some View {
-        Meter(value: fraction).frame(width: 80)
+        Meter(value: fraction).frame(width: theme.density.length(Metrics.meterWidth))
     }
 }
 
@@ -64,8 +66,8 @@ struct CapacitySegment: Identifiable {
     let slot: Int?
     let value: Double
 
-    var style: AnyShapeStyle {
-        slot.map(ChartPalette.color) ?? AnyShapeStyle(.secondary)
+    func style(in palette: Theme.Palette) -> AnyShapeStyle {
+        slot.map(palette.series) ?? AnyShapeStyle(palette.secondaryInk)
     }
 
     static func folded(_ parts: [CapacityPart]) -> [Self] {
@@ -86,6 +88,7 @@ struct CapacitySegment: Identifiable {
 }
 
 public struct CapacityBar: View {
+    @Environment(\.theme) private var theme
     private let parts: [CapacityPart]
     private let total: Double
 
@@ -98,18 +101,18 @@ public struct CapacityBar: View {
         let segments = CapacitySegment.folded(parts)
         let fractions = CapacitySegment.fractions(segments, total: total)
         GeometryReader { geometry in
-            let gap = min(1, geometry.size.width / CGFloat(max(segments.count - 1, 1)))
+            let gap = min(theme.density.length(Metrics.space1), geometry.size.width / CGFloat(max(segments.count - 1, 1)))
             let available = max(0, geometry.size.width - gap * CGFloat(max(segments.count - 1, 0)))
             HStack(spacing: gap) {
                 ForEach(Array(zip(segments, fractions)), id: \.0.id) { segment, fraction in
                     Rectangle()
-                        .fill(segment.style)
+                        .fill(segment.style(in: theme.palette))
                         .frame(width: available * fraction)
                 }
             }
         }
-        .frame(height: 8)
-        .background(.controlFill, in: .capsule)
+        .frame(height: theme.density.length(Metrics.space8))
+        .background(theme.palette.control, in: .capsule)
         .clipShape(.capsule)
         .accessibilityElement(children: .ignore)
         .accessibilityValue(Text(clampedFraction(parts.reduce(0) { $0 + nonnegativeValue($1.value) } / total), format: .percent))
@@ -118,6 +121,7 @@ public struct CapacityBar: View {
 
 /// Every part keeps its name; parts folded into the bar's overflow segment use a neutral dot.
 public struct CapacityLegend: View {
+    @Environment(\.theme) private var theme
     private let parts: [CapacityPart]
     private let format: (Double) -> String
 
@@ -127,24 +131,26 @@ public struct CapacityLegend: View {
     }
 
     public var body: some View {
+        let length = theme.density.length
         let colored = Set(CapacitySegment.folded(parts).filter { $0.slot != nil }.map(\.id))
-        VStack(spacing: 8) {
+        VStack(spacing: length(Metrics.space8)) {
             ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
-                HStack(spacing: 8) {
+                HStack(spacing: length(Metrics.space8)) {
                     Circle()
-                        .fill(colored.contains(index) ? ChartPalette.color(part.slot) : AnyShapeStyle(.secondary))
-                        .frame(width: 6, height: 6)
+                        .fill(colored.contains(index) ? theme.palette.series(part.slot) : AnyShapeStyle(theme.palette.secondaryInk))
+                        .frame(width: length(Metrics.space6), height: length(Metrics.space6))
                         .accessibilityHidden(true)
                     part.name
                         .lineLimit(1)
-                    Spacer(minLength: 8)
+                    Spacer(minLength: length(Metrics.space8))
                     Text(format(nonnegativeValue(part.value)))
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(theme.palette.secondaryInk)
                 }
                 .accessibilityElement(children: .combine)
             }
         }
-        .font(.rowMeta)
+        .foregroundStyle(theme.palette.ink)
+        .textRole(.rowMeta)
     }
 }

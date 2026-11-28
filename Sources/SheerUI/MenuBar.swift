@@ -3,6 +3,7 @@ import SwiftUI
 // MARK: - Status item labels
 
 public struct MenuBarLabel: View {
+    @Environment(\.theme) private var theme
     var systemImage: String?
     var value: Text?
     var attention: Bool
@@ -16,7 +17,7 @@ public struct MenuBarLabel: View {
     }
 
     public var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: theme.density.length(Metrics.space3)) {
             if let systemImage { Image(systemName: systemImage) }
             if value != nil || reserve != nil {
                 ZStack(alignment: .leading) {
@@ -25,9 +26,9 @@ public struct MenuBarLabel: View {
                 }
             }
         }
-        .font(.system(size: 12, weight: .medium))
+        .font(theme.type.fixedFont(.caption, size: 12, weight: .medium))
         .monospacedDigit()
-        .foregroundStyle(attention ? AnyShapeStyle(Color(nsColor: .systemOrange)) : AnyShapeStyle(.primary))
+        .foregroundStyle(attention ? theme.palette.warning : theme.palette.ink)
         .transaction { $0.animation = nil }
         .fixedSize()
         .accessibilityElement(children: .combine)
@@ -38,6 +39,7 @@ public struct MenuBarLabel: View {
 /// glyphs keep a column of their own and each value is right aligned in the width of the reserve,
 /// so neither the glyphs nor the item move as the numbers change.
 public struct MenuBarStack: View {
+    @Environment(\.theme) private var theme
     let top: Text
     let bottom: Text
     let reserve: Text
@@ -53,28 +55,28 @@ public struct MenuBarStack: View {
     }
 
     public var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: theme.density.length(Metrics.space3)) {
             if let glyphs {
-                VStack(spacing: Self.leading) {
+                VStack(spacing: leading) {
                     Text(glyphs.top)
                     Text(glyphs.bottom)
                 }
-                .font(.system(size: 9, weight: .bold))
+                .font(theme.type.fixedFont(.caption, size: 9, weight: .bold))
             }
-            VStack(alignment: .trailing, spacing: Self.leading) {
+            VStack(alignment: .trailing, spacing: leading) {
                 line(top)
                 line(bottom)
             }
         }
-        .font(.system(size: 9.5, weight: .medium))
+        .font(theme.type.fixedFont(.caption, size: 9.5, weight: .medium))
         .monospacedDigit()
-        .foregroundStyle(attention ? AnyShapeStyle(Color(nsColor: .systemOrange)) : AnyShapeStyle(.primary))
+        .foregroundStyle(attention ? theme.palette.warning : theme.palette.ink)
         .transaction { $0.animation = nil }
         .fixedSize()
         .accessibilityElement(children: .combine)
     }
 
-    private static let leading: CGFloat = -2
+    private var leading: CGFloat { -theme.density.length(Metrics.space2) }
 
     private func line(_ text: Text) -> some View {
         ZStack(alignment: .trailing) {
@@ -88,6 +90,7 @@ public struct MenuBarStack: View {
 /// a glance: how full a disk is, how busy the processor is. Several parts stack from the bottom in
 /// their chart colors, such as user time under system time.
 public struct MenuBarLevel: View {
+    @Environment(\.theme) private var theme
     let caption: String
     let parts: [Double]
     var attention: Bool
@@ -102,33 +105,34 @@ public struct MenuBarLevel: View {
         self.attention = attention
     }
 
-    private static let size = CGSize(width: 8, height: 17)
-    private static let inset: CGFloat = 1.5
+    private var size: CGSize { CGSize(width: theme.density.length(Metrics.gaugeWidth), height: theme.density.length(Metrics.gaugeHeight)) }
+    private var inset: CGFloat { theme.density.length(Metrics.space3) / 2 }
 
     public var body: some View {
-        HStack(spacing: 2) {
-            VStack(spacing: -2.5) {
+        HStack(spacing: theme.density.length(Metrics.space2)) {
+            VStack(spacing: -theme.density.length(Metrics.space5) / 2) {
                 ForEach(Array(caption.uppercased().enumerated()), id: \.offset) { _, letter in
                     Text(String(letter))
                 }
             }
-            .font(.system(size: 6.5, weight: .bold))
+            .font(theme.type.fixedFont(.caption, size: 6.5, weight: .bold))
             ZStack(alignment: .bottom) {
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .strokeBorder(.primary.opacity(0.5), lineWidth: 1)
+                RoundedRectangle(cornerRadius: theme.radius.badge * 0.6, style: .continuous)
+                    .strokeBorder(theme.palette.ink.opacity(0.5), lineWidth: 1)
                 VStack(spacing: 0) {
                     ForEach(Array(parts.enumerated().reversed()), id: \.offset) { index, part in
                         Rectangle()
-                            .fill(attention ? AnyShapeStyle(Color(nsColor: .systemOrange)) : ChartPalette.color(index))
-                            .frame(height: (Self.size.height - Self.inset * 2) * clampedFraction(part))
+                            .fill(attention ? AnyShapeStyle(theme.palette.warning) : theme.palette.series(index))
+                            .frame(height: (size.height - inset * 2) * clampedFraction(part))
                     }
                 }
-                .frame(height: Self.size.height - Self.inset * 2, alignment: .bottom)
-                .clipShape(.rect(cornerRadius: 1.5, style: .continuous))
-                .padding(Self.inset)
+                .frame(height: size.height - inset * 2, alignment: .bottom)
+                .clipShape(.rect(cornerRadius: theme.radius.badge * 0.3, style: .continuous))
+                .padding(inset)
             }
-            .frame(width: Self.size.width, height: Self.size.height)
+            .frame(width: size.width, height: size.height)
         }
+        .foregroundStyle(theme.palette.ink)
         .transaction { $0.animation = nil }
         .fixedSize()
         .accessibilityElement(children: .ignore)
@@ -140,6 +144,7 @@ public struct MenuBarLevel: View {
 /// A battery drawn at the size of a menu bar glyph with its charge filled in and its percent inside,
 /// so the reading costs the width of the icon alone. Charging shows a bolt; a low charge turns orange.
 public struct MenuBarBattery: View {
+    @Environment(\.theme) private var theme
     let percent: Int
     let charging: Bool
     var attention: Bool
@@ -150,33 +155,35 @@ public struct MenuBarBattery: View {
         self.attention = attention
     }
 
-    private static let body = CGSize(width: 24, height: 12)
+    private var batterySize: CGSize { CGSize(width: theme.density.length(Metrics.batteryWidth), height: theme.density.length(Metrics.batteryHeight)) }
 
     public var body: some View {
+        let length = theme.density.length
         let fraction = clampedFraction(Double(percent) / 100)
-        HStack(spacing: 1) {
+        HStack(spacing: length(Metrics.space1)) {
             ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                    .strokeBorder(.primary.opacity(0.45), lineWidth: 1)
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(attention ? AnyShapeStyle(Color(nsColor: .systemOrange)) : AnyShapeStyle(.primary.opacity(0.35)))
-                    .frame(width: max(2, (Self.body.width - 4) * fraction))
-                    .padding(2)
+                RoundedRectangle(cornerRadius: theme.radius.badge * 0.7, style: .continuous)
+                    .strokeBorder(theme.palette.ink.opacity(0.45), lineWidth: 1)
+                RoundedRectangle(cornerRadius: theme.radius.badge * 0.4, style: .continuous)
+                    .fill(attention ? theme.palette.warning : theme.palette.ink.opacity(0.35))
+                    .frame(width: max(length(Metrics.space2), (batterySize.width - 2 * length(Metrics.space2)) * fraction))
+                    .padding(length(Metrics.space2))
                 HStack(spacing: 0) {
                     if charging {
-                        Image(systemName: "bolt.fill").font(.system(size: 7, weight: .bold))
+                        Image(systemName: "bolt.fill").font(theme.type.fixedFont(.caption, size: 7, weight: .bold))
                     }
                     Text(percent, format: .number)
-                        .font(.system(size: 8.5, weight: .bold))
+                        .font(theme.type.fixedFont(.caption, size: 8.5, weight: .bold))
                         .monospacedDigit()
                 }
                 .frame(maxWidth: .infinity)
             }
-            .frame(width: Self.body.width, height: Self.body.height)
+            .frame(width: batterySize.width, height: batterySize.height)
             Capsule()
-                .fill(.primary.opacity(0.45))
-                .frame(width: 1.5, height: 4)
+                .fill(theme.palette.ink.opacity(0.45))
+                .frame(width: length(Metrics.space3) / 2, height: length(Metrics.space4))
         }
+        .foregroundStyle(theme.palette.ink)
         .transaction { $0.animation = nil }
         .fixedSize()
         .accessibilityElement(children: .ignore)
@@ -190,6 +197,7 @@ public struct MenuBarBattery: View {
 /// The popover of a status item: its sections as separate cards on the popover's own material, so
 /// each reading is a block the eye lands on rather than a run of lines.
 public struct MenuBarPanel<Content: View>: View {
+    @Environment(\.theme) private var theme
     @ViewBuilder let content: Content
 
     public init(@ViewBuilder content: () -> Content) {
@@ -197,24 +205,31 @@ public struct MenuBarPanel<Content: View>: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let length = theme.density.length
+        VStack(alignment: .leading, spacing: length(Metrics.space6)) {
             Group(subviews: content) { sections in
                 ForEach(sections) { section in
                     section
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
+                        .padding(.horizontal, length(Metrics.space12))
+                        .padding(.vertical, length(Metrics.space10))
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.menuCard, in: .rect(cornerRadius: 12, style: .continuous))
+                        .background(
+                            theme.palette.group == Theme.standard.palette.group ? Color.menuCard : theme.palette.group,
+                            in: .rect(cornerRadius: theme.radius.card * 0.75, style: .continuous)
+                        )
                         .overlay {
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
+                            RoundedRectangle(cornerRadius: theme.radius.card * 0.75, style: .continuous)
+                                .strokeBorder(
+                                    theme.palette.hairline == Theme.standard.palette.hairline ? theme.palette.ink.opacity(0.08) : theme.palette.hairline,
+                                    lineWidth: 0.5)
                         }
                 }
             }
         }
-        .padding(8)
-        .frame(width: 300)
-        .font(.rowMeta)
+        .padding(length(Metrics.space8))
+        .frame(width: length(Metrics.menuPanelWidth))
+        .textRole(.rowMeta)
+        .foregroundStyle(theme.palette.ink)
         .monospacedDigit()
     }
 }
@@ -222,6 +237,7 @@ public struct MenuBarPanel<Content: View>: View {
 /// One card of a panel, under a name in the accent color so a panel of several cards reads as a
 /// stack of named parts. The trailing slot holds column titles or one small command.
 public struct MenuBarSection<Trailing: View, Content: View>: View {
+    @Environment(\.theme) private var theme
     let title: Text
     @ViewBuilder let trailing: Trailing
     @ViewBuilder let content: Content
@@ -237,19 +253,20 @@ public struct MenuBarSection<Trailing: View, Content: View>: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: theme.density.length(Metrics.space6)) {
+            HStack(spacing: theme.density.length(Metrics.space8)) {
                 title
-                    .font(.rowMeta.weight(.semibold))
-                    .foregroundStyle(.tint)
+                    .font(theme.type.font(.rowMeta, standardWeight: .semibold))
+                    .foregroundStyle(theme.palette.accentStyle)
                     .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
+                Spacer(minLength: theme.density.length(Metrics.space8))
                 trailing
-                    .font(.rowMeta)
-                    .foregroundStyle(.secondary)
+                    .textRole(.rowMeta)
+                    .foregroundStyle(theme.palette.secondaryInk)
             }
             content
         }
+        .defaultTextRole(.rowMeta, theme: theme)
     }
 }
 
@@ -266,6 +283,7 @@ extension MenuBarSection where Trailing == EmptyView {
 /// The headline card of a panel: a ring for how full or busy the thing is with its whole percent
 /// inside, the thing's name, and its reading in words.
 public struct MenuBarHeadline<Trailing: View>: View {
+    @Environment(\.theme) private var theme
     let title: Text
     let value: Text
     let fraction: Double?
@@ -285,19 +303,19 @@ public struct MenuBarHeadline<Trailing: View>: View {
     }
 
     public var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: theme.density.length(Metrics.space12)) {
             if let fraction {
                 MenuBarRing(fraction: fraction, warning: warning)
             }
-            VStack(alignment: .leading, spacing: 1) {
-                title.font(.rowTitle).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: theme.density.length(Metrics.space1)) {
+                title.textRole(.rowTitle).foregroundStyle(theme.palette.secondaryInk)
                 value
-                    .font(.title3.weight(.medium))
-                    .foregroundStyle(warning ? ChartPalette.color(2) : AnyShapeStyle(.primary))
+                    .font(theme.type.font(theme.type.figure))
+                    .foregroundStyle(warning ? theme.palette.warning : theme.palette.ink)
                     .contentTransition(.numericText())
             }
             .lineLimit(1)
-            Spacer(minLength: 8)
+            Spacer(minLength: theme.density.length(Metrics.space8))
             trailing
         }
         .accessibilityElement(children: .combine)
@@ -315,22 +333,27 @@ extension MenuBarHeadline where Trailing == EmptyView {
 }
 
 struct MenuBarRing: View {
+    @Environment(\.theme) var theme
     let fraction: Double
     let warning: Bool
 
     var body: some View {
         ZStack {
-            Circle().stroke(.controlFill, lineWidth: 4)
+            Circle().stroke(theme.palette.control, lineWidth: theme.density.length(Metrics.space4))
             Circle()
                 .trim(from: 0, to: clampedFraction(fraction))
-                .stroke(warning ? ChartPalette.color(2) : ChartPalette.color(0), style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                .stroke(
+                    warning ? AnyShapeStyle(theme.palette.warning) : theme.palette.accentStyle,
+                    style: StrokeStyle(lineWidth: theme.density.length(Metrics.space4), lineCap: .round)
+                )
                 .rotationEffect(.degrees(-90))
             Text(Int((clampedFraction(fraction) * 100).rounded()), format: .number)
-                .font(.system(size: 13, weight: .semibold))
+                .font(theme.type.fixedFont(.caption, size: 13, weight: .semibold))
                 .monospacedDigit()
                 .contentTransition(.numericText())
         }
-        .frame(width: 40, height: 40)
+        .frame(width: theme.density.length(Metrics.ringSize), height: theme.density.length(Metrics.ringSize))
+        .foregroundStyle(theme.palette.ink)
         .accessibilityHidden(true)
     }
 }
@@ -338,6 +361,7 @@ struct MenuBarRing: View {
 /// Two or three readings side by side above the chart they belong to, each centered over its name
 /// and the dot of its series color, so a reading and its line in the chart are matched by color.
 public struct MenuBarReadings: View {
+    @Environment(\.theme) private var theme
     let readings: [MenuBarReading]
 
     public init(_ readings: [MenuBarReading]) {
@@ -345,19 +369,20 @@ public struct MenuBarReadings: View {
     }
 
     public var body: some View {
-        HStack(alignment: .top, spacing: 8) {
+        let length = theme.density.length
+        HStack(alignment: .top, spacing: length(Metrics.space8)) {
             ForEach(readings.indices, id: \.self) { index in
                 let reading = readings[index]
-                VStack(spacing: 2) {
+                VStack(spacing: length(Metrics.space2)) {
                     reading.value
-                        .font(.title3.weight(.medium))
-                        .foregroundStyle(reading.warning ? ChartPalette.color(2) : AnyShapeStyle(.primary))
+                        .font(theme.type.font(theme.type.figure))
+                        .foregroundStyle(reading.warning ? theme.palette.warning : theme.palette.ink)
                         .contentTransition(.numericText())
-                    HStack(spacing: 4) {
+                    HStack(spacing: length(Metrics.space4)) {
                         if let slot = reading.slot {
-                            Circle().fill(ChartPalette.color(slot)).frame(width: 7, height: 7)
+                            Circle().fill(theme.palette.series(slot)).frame(width: length(Metrics.space7), height: length(Metrics.space7))
                         }
-                        reading.label.foregroundStyle(.secondary)
+                        reading.label.foregroundStyle(theme.palette.secondaryInk)
                     }
                 }
                 .lineLimit(1)
@@ -365,6 +390,7 @@ public struct MenuBarReadings: View {
                 .accessibilityElement(children: .combine)
             }
         }
+        .defaultTextRole(.rowMeta, theme: theme)
     }
 }
 
@@ -389,6 +415,7 @@ public struct MenuBarReading {
 /// A name with its value right aligned, and optionally a bar for how full or busy it is between
 /// them, so a card of rows reads down two columns.
 public struct MenuBarRow: View {
+    @Environment(\.theme) private var theme
     let label: Text
     let value: Text?
     let fraction: Double?
@@ -417,26 +444,27 @@ public struct MenuBarRow: View {
     }
 
     private var content: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: theme.density.length(Metrics.space10)) {
             label
-                .foregroundStyle(.primary)
+                .foregroundStyle(theme.palette.ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .layoutPriority(fraction == nil ? 2 : 0)
-            Spacer(minLength: 8)
+            Spacer(minLength: theme.density.length(Metrics.space8))
             if let fraction {
-                Meter(value: fraction, warning: warning).frame(width: 72)
+                Meter(value: fraction, warning: warning).frame(width: theme.density.length(Metrics.menuMeterWidth))
             }
             if let value {
                 value
-                    .foregroundStyle(warning && fraction == nil ? ChartPalette.color(2) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(warning && fraction == nil ? AnyShapeStyle(theme.palette.warning) : AnyShapeStyle(RowSecondaryInk()))
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .contentTransition(.numericText())
                     .layoutPriority(1)
             }
         }
-        .frame(minHeight: 20)
+        .defaultTextRole(.rowMeta, theme: theme)
+        .frame(minHeight: theme.density.length(Metrics.space20))
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
@@ -446,6 +474,7 @@ public struct MenuBarRow: View {
 /// row its icon and name, then one right aligned column per measure, titled in the section's
 /// trailing slot through `MenuBarColumns`.
 public struct MenuBarTable<Data: RandomAccessCollection>: View where Data.Element: Identifiable {
+    @Environment(\.theme) private var theme
     let data: Data
     let row: (Data.Element) -> MenuBarTableRow
 
@@ -455,26 +484,27 @@ public struct MenuBarTable<Data: RandomAccessCollection>: View where Data.Elemen
     }
 
     public var body: some View {
-        VStack(spacing: 2) {
+        let length = theme.density.length
+        VStack(spacing: length(Metrics.space2)) {
             ForEach(data) { element in
                 let item = row(element)
-                let line = HStack(spacing: 8) {
+                let line = HStack(spacing: length(Metrics.space8)) {
                     if let artwork = item.artwork {
-                        ArtworkView(artwork, size: 18)
+                        ArtworkView(artwork, size: Metrics.menuBarArtwork)
                     }
                     item.title
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(theme.palette.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                    Spacer(minLength: 8)
+                    Spacer(minLength: length(Metrics.space8))
                     ForEach(item.values.indices, id: \.self) { index in
                         Text(item.values[index])
-                            .foregroundStyle(.secondary)
-                            .frame(width: MenuBarColumns.width, alignment: .trailing)
+                            .foregroundStyle(RowSecondaryInk())
+                            .frame(width: length(MenuBarColumns.width), alignment: .trailing)
                             .contentTransition(.numericText())
                     }
                 }
-                .frame(minHeight: 22)
+                .frame(minHeight: length(Metrics.menuTableRowHeight))
                 .contentShape(.rect)
                 .accessibilityElement(children: .combine)
                 if let open = item.open {
@@ -484,6 +514,7 @@ public struct MenuBarTable<Data: RandomAccessCollection>: View where Data.Elemen
                 }
             }
         }
+        .defaultTextRole(.rowMeta, theme: theme)
     }
 }
 
@@ -514,7 +545,8 @@ public struct MenuBarTableRow {
 /// The column titles of a `MenuBarTable`, set in its section's trailing slot so they sit on the
 /// section's name line, each right aligned over its column.
 public struct MenuBarColumns: View {
-    static let width: CGFloat = 64
+    @Environment(\.theme) private var theme
+    static let width = Metrics.menuColumnWidth
     let titles: [Text]
 
     public init(_ titles: [Text]) {
@@ -526,16 +558,18 @@ public struct MenuBarColumns: View {
     }
 
     public var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: theme.density.length(Metrics.space8)) {
             ForEach(titles.indices, id: \.self) { index in
-                titles[index].frame(width: Self.width, alignment: .trailing)
+                titles[index].frame(width: theme.density.length(Self.width), alignment: .trailing)
             }
         }
+        .defaultTextRole(.rowMeta, theme: theme)
     }
 }
 
 /// The figures under a chart, such as its peak, at either end of one quiet line.
 public struct MenuBarFootnote: View {
+    @Environment(\.theme) private var theme
     let leading: Text
     let trailing: Text?
 
@@ -545,12 +579,13 @@ public struct MenuBarFootnote: View {
     }
 
     public var body: some View {
-        HStack {
+        HStack(spacing: theme.density.length(Metrics.space8)) {
             leading
-            Spacer(minLength: 8)
+            Spacer(minLength: theme.density.length(Metrics.space8))
             trailing
         }
-        .foregroundStyle(.secondary)
+        .defaultTextRole(.rowMeta, theme: theme)
+        .foregroundStyle(theme.palette.secondaryInk)
         .contentTransition(.numericText())
     }
 }
@@ -558,6 +593,7 @@ public struct MenuBarFootnote: View {
 /// The last card of a panel: the commands that leave the popover, the first of them the page the
 /// panel summarizes.
 public struct MenuBarCommands<Content: View>: View {
+    @Environment(\.theme) private var theme
     @ViewBuilder let content: Content
 
     public init(@ViewBuilder content: () -> Content) {
@@ -565,7 +601,7 @@ public struct MenuBarCommands<Content: View>: View {
     }
 
     public var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: theme.density.length(Metrics.space8)) {
             content
                 .buttonStyle(.capsule)
             Spacer(minLength: 0)
@@ -574,17 +610,12 @@ public struct MenuBarCommands<Content: View>: View {
 }
 
 private struct MenuBarRowButtonStyle: ButtonStyle {
-    @State private var hovering = false
-
+    @Environment(\.theme) var theme
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .padding(.horizontal, 4)
-            .background(
-                configuration.isPressed ? AnyShapeStyle(.selectedFill) : hovering ? AnyShapeStyle(.hoverFill) : AnyShapeStyle(.clear),
-                in: .rect(cornerRadius: 6, style: .continuous)
-            )
-            .padding(.horizontal, -4)
-            .onHover { hovering = $0 }
+            .padding(.horizontal, theme.density.length(Metrics.space4))
+            .modifier(RowSurface(radius: theme.radius.row * 0.6, buttonPressed: configuration.isPressed))
+            .padding(.horizontal, -theme.density.length(Metrics.space4))
     }
 }
 

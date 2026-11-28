@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.1.4
+
+- every page's header floats the same way: `Page` and `DrillPage` keep their content scrolling under a header that sits as far from the bar's foot as from the sheet's top (`Metrics.barInset`), and the sidebar's first row lines up with that header in the content's density
+- the title bar's round buttons take glass on macOS 26
+- a resizable `FloatingPanel` shows a grip in its top leading corner while the pointer is on it
+- on macOS 26 everything that floats takes Liquid Glass (action bar, toasts, the floating panel's capsule, `ActionCapsule`); pop ups and questions keep the sheet under their content with a glass edge so they stay legible over anything, including other glass; earlier systems keep the sheet with a hairline and a shadow
+- `ListPage` content scrolls under its header, which floats over a firm scroll edge; the header's round buttons, capsule tabs and search field take glass together there, and a focused search field keeps its fill
+- the floating panel's capsule flows into its panel and back on macOS 26
+- add `concentricBackground(_:radius:)`, a fill whose corners follow its container's
+- menus open in a panel of the library's own instead of an AppKit menu: rows with hover and selection fills, `MenuItem` for a mark, detail line or trailing value, `MenuDivider`, arrow keys and Return, and a panel that opens toward the side with room and follows its content's size; `PopUpPanel` opens any content the same way
+- add `MonthCalendar`, a month of days to pick one from
+- add `ConfirmCard` and `.confirmCard(isPresented:title:message:actions:)`, a question asked inside the window instead of a system alert
+- `rowTrailing()` marks a custom row's trailing values so they give way to its commands on hover; `rowGlyph` buttons take the row's round command style
+- a soft capsule for a destructive button sets its title in the danger color
+- controls inside a static row stay reachable to VoiceOver
+- add `KeyCaps`, a shortcut written out one cap per key for pages that teach shortcuts
+- button rows take keyboard focus and open with Return or Space
+- add item, button and static roles to `ListRow`, keep keyboard focus on the list, and support flat groups with `theme.groups = .plain`
+- add `FloatingPanel`, a capsule at the bottom trailing corner that grows into a panel from that corner, for work kept beside the page such as a draft; `FloatingPanel(isExpanded:size:minimumSize:)` binds a size the person drags from the leading and top edges
+- brighten row and tab text on hover, fade row commands over the trailing value, and slide the selection as tabs change, while sidebar selection moves without animation. tabs grow and shrink when opened and closed
+- add `TabStrip` and an optional title bar to `SidebarWindow`, with tabs that share the available width and close on a middle click
+- show optional counts beside `CapsuleTabs` titles
+- keep the traffic lights and the space reserved for them fixed across densities, and honor explicit chart heights and search field widths
+- set colors, fonts, corners, density and motion across the library with `.theme(_:)` at the root
+- add avatars and stacks, fact tags, keyboard hints, a floating action bar and page summaries that wrap around inline views
+- `GroupedList.selection(_:order:)` moves through rows across groups with the arrow keys, scrolls the selection into view and opens the selected row with Return
+
 ## 0.1.3
 
 - add `SidebarWindow`, a sidebar on the window's material beside content on the inset sheet, with a draggable top strip and a minimum size

@@ -16,10 +16,7 @@ public struct PageCommands: Equatable {
         case (nil, nil): return nil
         case (let only?, nil), (nil, let only?): view = only.view
         case (let first?, let second?):
-            view = AnyView(
-                HStack(spacing: 8) {
-                    first.view; second.view
-                })
+            view = AnyView(PairedCommands(first: first.view, second: second.view))
         }
     }
 
@@ -35,11 +32,28 @@ extension View {
 }
 
 /// The room a page header takes above the content, so content that scrolls starts under it.
-private let headerRoom = Metrics.pageTop + Metrics.headerHeight + 10
+private extension Theme.Density {
+    /// The height a floating header takes above the content: its top padding and its own height.
+    var barRoom: CGFloat { length(Metrics.barPadding) + length(Metrics.headerHeight) }
+}
+
+private nonisolated struct PairedCommands: View {
+    @Environment(\.theme) var theme
+    let first: AnyView
+    let second: AnyView
+
+    var body: some View {
+        HStack(spacing: theme.density.length(Metrics.space8)) {
+            first
+            second
+        }
+    }
+}
 
 /// A page on the sheet: its header written into the sheet (name, count, then the commands of the page and of whatever view inside
 /// it sends some), then the content.
 public struct Page<Commands: View, Content: View>: View {
+    @Environment(\.theme) private var theme
     let title: Text
     var meta: Text?
     @ViewBuilder let commands: Commands
@@ -55,12 +69,16 @@ public struct Page<Commands: View, Content: View>: View {
     public var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .padding(.top, headerRoom)
+            .defaultTextRole(.body, theme: theme)
+            .floatingBarRoom(height: theme.density.barRoom, spacing: theme.density.length(Metrics.barPadding))
             .overlayPreferenceValue(PageCommandsKey.self, alignment: .top) { sent in
-                PageHeader(title: title, meta: meta) {
-                    commands
-                    sent?.view
+                FloatingGroup {
+                    PageHeader(title: title, meta: meta) {
+                        commands
+                        sent?.view
+                    }
                 }
+                .environment(\.onFloatingBar, true)
             }
     }
 }
@@ -74,6 +92,7 @@ extension Page where Commands == EmptyView {
 /// A page whose rows open in place of it: the opened row's view replaces the list, the header turns into the path back (the page's
 /// name, then the row's), and Escape or Command [ steps back. The list stays alive underneath with its scroll and search.
 public struct DrillPage<Route: Hashable, Commands: View, Root: View, Detail: View>: View {
+    @Environment(\.theme) private var theme
     let title: Text
     var meta: Text?
     @Binding var path: [Route]
@@ -104,12 +123,13 @@ public struct DrillPage<Route: Hashable, Commands: View, Root: View, Detail: Vie
             root
                 .opacity(opened == nil ? 1 : 0)
                 .allowsHitTesting(opened == nil)
+                .disabled(opened != nil)
                 .accessibilityHidden(opened != nil)
                 .transformPreference(PageCommandsKey.self) { if opened != nil { $0 = nil } }
             if let opened {
                 detail(opened)
                     .id(opened)
-                    .transition(.opacity.combined(with: .offset(x: reduceMotion ? 0 : 12)))
+                    .transition(.opacity.combined(with: .offset(x: reduceMotion ? 0 : theme.density.length(Metrics.space12))))
                     .onExitCommand(perform: back)
                     .background {
                         Button(String(localized: "Back", bundle: .module), action: back)
@@ -120,13 +140,17 @@ public struct DrillPage<Route: Hashable, Commands: View, Root: View, Detail: Vie
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .padding(.top, headerRoom)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: path)
+        .floatingBarRoom(height: theme.density.barRoom, spacing: theme.density.length(Metrics.barPadding))
+        .defaultTextRole(.body, theme: theme)
+        .animation(theme.motion.easeOut(theme.motion.fold, reduceMotion: reduceMotion), value: path)
         .overlayPreferenceValue(PageCommandsKey.self, alignment: .top) { sent in
-            PageHeader(title: title, subject: opened.map(subject), meta: opened == nil ? meta : nil, back: { path.removeAll() }) {
-                if opened == nil { commands }
-                sent?.view
+            FloatingGroup {
+                PageHeader(title: title, subject: opened.map(subject), meta: opened == nil ? meta : nil, back: { path.removeAll() }) {
+                    if opened == nil { commands }
+                    sent?.view
+                }
             }
+            .environment(\.onFloatingBar, true)
         }
     }
 }

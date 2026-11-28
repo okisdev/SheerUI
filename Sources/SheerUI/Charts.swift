@@ -3,15 +3,28 @@ import SwiftUI
 
 public enum ChartPalette {
     public static func color(_ slot: Int) -> AnyShapeStyle {
+        AnyShapeStyle(SeriesStyle(slot: slot))
+    }
+
+    private struct SeriesStyle: ShapeStyle {
+        let slot: Int
+
+        func resolve(in environment: EnvironmentValues) -> AnyShapeStyle {
+            environment.theme.palette.series(slot)
+        }
+    }
+}
+
+extension Theme.Palette {
+    func series(_ slot: Int) -> AnyShapeStyle {
+        guard kinds == Theme.standard.palette.kinds else { return AnyShapeStyle(kind(slot)) }
         switch (slot % 8 + 8) % 8 {
-        case 1: AnyShapeStyle(Color.green)
-        case 2: AnyShapeStyle(Color.orange)
-        case 3: AnyShapeStyle(Color.purple)
-        case 4: AnyShapeStyle(Color.pink)
-        case 5: AnyShapeStyle(Color.teal)
-        case 6: AnyShapeStyle(Color.yellow)
-        case 7: AnyShapeStyle(Color.indigo)
-        default: AnyShapeStyle(.tint)
+        case 0: return accentStyle
+        case 1: return AnyShapeStyle(kind(2))
+        case 2: return AnyShapeStyle(kind(1))
+        case 6: return AnyShapeStyle(Color.yellow)
+        case 7: return AnyShapeStyle(kind(6))
+        default: return AnyShapeStyle(kind(slot))
         }
     }
 }
@@ -33,6 +46,7 @@ public struct ChartSeries {
 }
 
 public struct SampleChart: View {
+    @Environment(\.theme) private var theme
     public enum Mode: Sendable {
         case stacked
         /// The first series rises above zero; the remaining series stack below it on the same scale.
@@ -44,19 +58,26 @@ public struct SampleChart: View {
     private let ceiling: Double?
     private let minimumPeak: Double
     private let span: TimeInterval?
-    private let height: CGFloat
+    private var height: CGFloat?
     private let format: (Double) -> String
 
     public init(
         series: [ChartSeries], mode: Mode = .stacked, ceiling: Double? = nil, minimumPeak: Double = 1,
-        span: TimeInterval? = nil, height: CGFloat = 96, format: @escaping (Double) -> String
+        span: TimeInterval? = nil, height: CGFloat, format: @escaping (Double) -> String
+    ) {
+        self.init(series: series, mode: mode, ceiling: ceiling, minimumPeak: minimumPeak, span: span, format: format)
+        self.height = height
+    }
+
+    public init(
+        series: [ChartSeries], mode: Mode = .stacked, ceiling: Double? = nil, minimumPeak: Double = 1,
+        span: TimeInterval? = nil, format: @escaping (Double) -> String
     ) {
         self.series = series
         self.mode = mode
         self.ceiling = ceiling
         self.minimumPeak = minimumPeak
         self.span = span
-        self.height = height
         self.format = format
     }
 
@@ -64,7 +85,7 @@ public struct SampleChart: View {
         SampleChartPlot(
             series: series, data: SampleChartData(series: series, mode: mode, ceiling: ceiling, minimumPeak: minimumPeak, span: span), format: format
         )
-        .frame(height: max(0, height))
+        .frame(height: max(0, height ?? theme.density.length(96)))
         .transaction { $0.animation = nil }
     }
 }
@@ -173,6 +194,7 @@ struct SampleChartData {
 }
 
 private struct SampleChartPlot: View {
+    @Environment(\.theme) var theme
     let series: [ChartSeries]
     let data: SampleChartData
     let format: (Double) -> String
@@ -189,20 +211,21 @@ private struct SampleChartPlot: View {
                         yStart: .value(series[bar.series].name, lower), yEnd: .value(series[bar.series].name, upper),
                         width: .fixed(data.barWidth(in: size.size.width))
                     )
-                    .foregroundStyle(ChartPalette.color(series[bar.series].slot))
+                    .foregroundStyle(theme.palette.series(series[bar.series].slot))
                     .accessibilityLabel(series[bar.series].name)
                     .accessibilityValue(Text(format(bar.value)))
                 }
                 RuleMark(y: .value(Text(verbatim: ""), 0))
-                    .foregroundStyle(.hairline)
+                    .foregroundStyle(theme.palette.hairline)
                     .lineStyle(StrokeStyle(lineWidth: 1))
                     .accessibilityHidden(true)
                 if let hovered, let column = data.columns.first(where: { $0.date == hovered }) {
                     RuleMark(x: .value(Text(verbatim: ""), column.date))
-                        .foregroundStyle(.hairline)
-                        .annotation(position: .top, spacing: 8, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                            SampleChartTooltip(series: series, column: column, format: format)
-                        }
+                        .foregroundStyle(theme.palette.hairline)
+                        .annotation(position: .top, spacing: theme.density.length(Metrics.space8), overflowResolution: .init(x: .fit(to: .chart), y: .disabled))
+                    {
+                        SampleChartTooltip(series: series, column: column, format: format)
+                    }
                         .accessibilityHidden(true)
                 }
             }
@@ -237,31 +260,34 @@ private struct SampleChartPlot: View {
 }
 
 private struct SampleChartTooltip: View {
+    @Environment(\.theme) var theme
     let series: [ChartSeries]
     let column: SampleChartData.Column
     let format: (Double) -> String
 
     var body: some View {
+        let length = theme.density.length
         let entries = column.values.enumerated().filter { $0.element > 0 }.sorted {
             $0.element == $1.element ? $0.offset < $1.offset : $0.element > $1.element
         }
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: length(Metrics.space6)) {
             Text(column.date, format: .dateTime.month(.abbreviated).day().hour().minute().second())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(theme.palette.secondaryInk)
             ForEach(entries, id: \.offset) { index, value in
-                HStack(spacing: 8) {
-                    Circle().fill(ChartPalette.color(series[index].slot)).frame(width: 6, height: 6)
+                HStack(spacing: length(Metrics.space8)) {
+                    Circle().fill(theme.palette.series(series[index].slot)).frame(width: length(Metrics.space6), height: length(Metrics.space6))
                     series[index].name
-                    Spacer(minLength: 8)
+                    Spacer(minLength: length(Metrics.space8))
                     Text(format(value)).monospacedDigit()
                 }
             }
         }
-        .font(.rowMeta)
-        .padding(10)
+        .foregroundStyle(theme.palette.ink)
+        .textRole(.rowMeta)
+        .padding(length(Metrics.space10))
         .frame(minWidth: 160, maxWidth: 260)
-        .background(.regularMaterial, in: .rect(cornerRadius: 10))
-        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.hairline, lineWidth: 1) }
+        .background(theme.palette.material, in: .rect(cornerRadius: theme.radius.row))
+        .overlay { RoundedRectangle(cornerRadius: theme.radius.row).strokeBorder(theme.palette.hairline, lineWidth: 1) }
         .allowsHitTesting(false)
     }
 }

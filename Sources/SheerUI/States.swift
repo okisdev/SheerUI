@@ -2,6 +2,7 @@ import SwiftUI
 
 /// A page with nothing to show: a glyph, one label, one sentence and at most one next step as a capsule, centered where the rows would be.
 public struct EmptyState: View {
+    @Environment(\.theme) private var theme
     let title: Text
     let systemImage: String
     var message: Text?
@@ -23,19 +24,20 @@ public struct EmptyState: View {
     }
 
     public var body: some View {
-        VStack(spacing: 14) {
+        let length = theme.density.length
+        VStack(spacing: length(Metrics.space14)) {
             Image(systemName: systemImage)
-                .font(.system(size: 38, weight: .regular))
-                .foregroundStyle(.tertiary)
+                .font(.system(size: length(Metrics.emptyGlyph), weight: .regular))
+                .foregroundStyle(theme.palette.tertiaryInk)
                 .accessibilityHidden(true)
-            VStack(spacing: 5) {
+            VStack(spacing: length(Metrics.space5)) {
                 title
-                    .font(.title3.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .font(theme.type.font(theme.type.figure))
+                    .foregroundStyle(theme.palette.secondaryInk)
                 if let message {
                     message
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .font(theme.type.font(.body, standardStyle: .callout))
+                        .foregroundStyle(theme.palette.secondaryInk)
                         .multilineTextAlignment(.center)
                         .textSelection(.enabled)
                 }
@@ -43,11 +45,11 @@ public struct EmptyState: View {
             if let actionTitle {
                 Button(action: action) { actionTitle }
                     .buttonStyle(.capsule)
-                    .padding(.top, 4)
+                    .padding(.top, length(Metrics.space4))
             }
         }
         .frame(maxWidth: 380)
-        .padding(.bottom, 40)
+        .padding(.bottom, length(Metrics.space40))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .contain)
     }
@@ -55,35 +57,38 @@ public struct EmptyState: View {
 
 /// Live work: a 5 by 5 grid whose dots blink on their own periods between 0.9 and 1.4 s. Under Reduce Motion the grid holds still.
 public struct DotMatrix: View {
-    var size: CGFloat = 14
+    @Environment(\.theme) private var theme
+    var size: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(size: CGFloat = 14) {
+    public init(size: CGFloat = Metrics.stepMark) {
         self.size = size
     }
 
     public var body: some View {
-        TimelineView(.animation(paused: reduceMotion)) { context in
+        TimelineView(.animation(paused: reduceMotion || theme.motion.fold <= 0)) { context in
             let time = context.date.timeIntervalSinceReferenceDate
             Canvas { canvas, area in
                 let step = area.width / 5
                 let dot = step * 0.6
                 for index in 0..<25 {
-                    let period = 0.9 + Double((index * 7) % 11) * 0.05
+                    let period = theme.motion.fold * (4.5 + Double((index * 7) % 11) * 0.25)
                     let phase = Double((index * 13) % 25) / 25
-                    let wave = reduceMotion ? 0.5 : 0.5 + 0.5 * sin((time / period + phase) * 2 * .pi)
+                    let wave = reduceMotion || period <= 0 ? 0.5 : 0.5 + 0.5 * sin((time / period + phase) * 2 * .pi)
                     let rect = CGRect(x: CGFloat(index % 5) * step + (step - dot) / 2, y: CGFloat(index / 5) * step + (step - dot) / 2, width: dot, height: dot)
-                    canvas.fill(Path(ellipseIn: rect), with: .color(.secondary.opacity(0.2 + 0.8 * wave)))
+                    canvas.fill(Path(ellipseIn: rect), with: .color(theme.palette.secondaryInk.opacity(0.2 + 0.8 * wave)))
                 }
             }
         }
-        .frame(width: size, height: size)
+        .frame(width: theme.density.dimension(size), height: theme.density.dimension(size))
         .accessibilityLabel(String(localized: "Working", bundle: .module))
     }
 }
 
 /// Rows still on their way: after 400 ms, six placeholder rows in the footprint of the rows they stand for, so a quick answer never flashes and a slow one never moves the layout. The title is what VoiceOver reads.
 public struct LoadingState: View {
+    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: Text
     var rows = 6
     @State private var visible = false
@@ -103,13 +108,13 @@ public struct LoadingState: View {
                 PlaceholderRow(index: index)
             }
         }
-        .padding(.horizontal, Metrics.pageInset)
-        .padding(.top, 4)
+        .padding(.horizontal, theme.density.length(Metrics.pageInset))
+        .padding(.top, theme.density.length(Metrics.space4))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .opacity(visible ? 1 : 0)
         .task {
             try? await Task.sleep(for: .milliseconds(400))
-            withAnimation(.easeOut(duration: 0.2)) { visible = true }
+            withAnimation(theme.motion.easeOut(theme.motion.fold, reduceMotion: reduceMotion)) { visible = true }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
@@ -137,24 +142,26 @@ public struct PlaceholderRows: View {
 
 /// A settings page still loading: cards in the footprint of the form, so the page never opens on a blank pane.
 public struct FormPlaceholder: View {
+    @Environment(\.theme) private var theme
     public init() {}
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+        let length = theme.density.length
+        VStack(alignment: .leading, spacing: length(Metrics.sectionSpacing)) {
             ForEach([3, 2], id: \.self) { rows in
-                VStack(alignment: .leading, spacing: 8) {
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(Color.primary.opacity(0.06))
-                        .frame(width: 90, height: 11)
+                VStack(alignment: .leading, spacing: length(Metrics.space8)) {
+                    RoundedRectangle(cornerRadius: theme.radius.badge * 0.6)
+                        .fill(theme.palette.control)
+                        .frame(width: length(Metrics.placeholderLabelWidth), height: length(Metrics.placeholderLabelHeight))
                     PlaceholderRows(count: rows)
-                        .padding(.horizontal, Metrics.cardInset)
-                        .background(.groupFill, in: .rect(cornerRadius: Metrics.groupRadius, style: .continuous))
+                        .padding(.horizontal, length(Metrics.cardInset))
+                        .background(theme.palette.group, in: .rect(cornerRadius: theme.radius.group, style: .continuous))
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Metrics.pageInset)
-        .padding(.top, 8)
+        .padding(.horizontal, length(Metrics.pageInset))
+        .padding(.top, length(Metrics.space8))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .transition(.opacity)
     }
@@ -162,26 +169,28 @@ public struct FormPlaceholder: View {
 
 /// One placeholder: a dot, a name bar and a meta bar, breathing between the fill and a little more unless Reduce Motion is on.
 private struct PlaceholderRow: View {
+    @Environment(\.theme) var theme
     let index: Int
     var dot = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var bright = false
 
     var body: some View {
+        let length = theme.density.length
         let widths: [(CGFloat, CGFloat)] = [(150, 220), (190, 170), (120, 240), (170, 200), (140, 180), (200, 230)]
         let width = widths[index % widths.count]
-        HStack(spacing: 12) {
-            if dot { Circle().frame(width: 9, height: 9) }
-            VStack(alignment: .leading, spacing: 6) {
-                RoundedRectangle(cornerRadius: 3).frame(width: width.0, height: 10)
-                RoundedRectangle(cornerRadius: 3).frame(width: width.1, height: 8)
+        HStack(spacing: length(Metrics.space12)) {
+            if dot { Circle().frame(width: length(Metrics.stateDot), height: length(Metrics.stateDot)) }
+            VStack(alignment: .leading, spacing: length(Metrics.space6)) {
+                RoundedRectangle(cornerRadius: theme.radius.badge * 0.6).frame(width: length(width.0), height: length(Metrics.space10))
+                RoundedRectangle(cornerRadius: theme.radius.badge * 0.6).frame(width: length(width.1), height: length(Metrics.space8))
             }
         }
-        .foregroundStyle(Color.primary.opacity(bright ? 0.08 : 0.045))
-        .frame(height: dot ? Metrics.listRowHeight : Metrics.rowHeight + 6, alignment: .leading)
+        .foregroundStyle(bright ? theme.palette.selected : theme.palette.hover)
+        .frame(height: dot ? length(Metrics.listRowHeight) : length(Metrics.formRowHeight), alignment: .leading)
         .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { bright = true }
+            guard !reduceMotion, theme.motion.fold > 0 else { return }
+            withAnimation(.easeInOut(duration: theme.motion.fold * 4.5).repeatForever(autoreverses: true)) { bright = true }
         }
     }
 }
