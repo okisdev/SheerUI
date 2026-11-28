@@ -95,4 +95,10 @@ struct MenuNavigatorTests {
         #expect(navigator.highlighted == nil)
         #expect(!navigator.activate())
     }
+
+    @Test func arrowsPassThroughWithoutRows() {
+        let navigator = MenuNavigator()
+        #expect(!navigator.move(1))
+        #expect(!navigator.byKeyboard)
+    }
 }

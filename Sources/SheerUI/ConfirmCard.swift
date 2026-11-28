@@ -55,9 +55,21 @@ extension ConfirmCard where Field == EmptyView {
     }
 }
 
+extension EnvironmentValues {
+    @Entry fileprivate var answerConfirmCard: @MainActor () -> Void = {}
+}
+
 private struct ConfirmButtonStyle: PrimitiveButtonStyle {
+    @Environment(\.answerConfirmCard) private var answer
+
     func makeBody(configuration: Configuration) -> some View {
-        Button(configuration).buttonStyle(CapsuleButtonStyle(weight: configuration.role == nil ? .ink : .plain, size: Metrics.rowControl))
+        Button(role: configuration.role) {
+            configuration.trigger()
+            answer()
+        } label: {
+            configuration.label
+        }
+        .buttonStyle(CapsuleButtonStyle(weight: configuration.role == nil ? .ink : .plain, size: Metrics.rowControl))
     }
 }
 
@@ -109,6 +121,7 @@ private struct ConfirmCardHost<Field: View, Actions: View>: ViewModifier {
                             .contentShape(.rect)
                             .transition(.opacity)
                         ConfirmCard(title, message: message, field: field, actions: actions)
+                            .environment(\.answerConfirmCard, { isPresented = false })
                             .transition(reduceMotion ? .opacity : .scale(scale: 0.96).combined(with: .opacity))
                     }
                 }

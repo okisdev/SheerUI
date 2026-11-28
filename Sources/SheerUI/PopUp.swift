@@ -30,15 +30,16 @@ extension EnvironmentValues {
         byKeyboard = false
     }
 
-    func move(_ step: Int) {
-        byKeyboard = true
+    @discardableResult func move(_ step: Int) -> Bool {
         let order = entries.sorted { $0.value.top < $1.value.top }.map(\.key)
-        guard !order.isEmpty else { return }
+        guard !order.isEmpty else { return false }
+        byKeyboard = true
         if let highlighted, let index = order.firstIndex(of: highlighted) {
             self.highlighted = order[(index + step + order.count) % order.count]
         } else {
             highlighted = step > 0 ? order.first : order.last
         }
+        return true
     }
 
     func activate() -> Bool {
@@ -356,7 +357,7 @@ private struct ScrollIntoView: NSViewRepresentable {
                 return event
             }
             self.close()
-            return event
+            return nil
         }
         let keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak panel] event in
             guard let self, let panel, event.window === panel || event.window === panel.parent else { return event }
@@ -365,11 +366,9 @@ private struct ScrollIntoView: NSViewRepresentable {
                 self.close()
                 return nil
             case 125:
-                self.navigator?.move(1)
-                return nil
+                return self.navigator?.move(1) == true ? nil : event
             case 126:
-                self.navigator?.move(-1)
-                return nil
+                return self.navigator?.move(-1) == true ? nil : event
             case 36, 76:
                 return self.navigator?.activate() == true ? nil : event
             default: return event
