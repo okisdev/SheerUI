@@ -27,9 +27,6 @@ extension Theme {
         public var sheet = Color(nsColor: .textBackgroundColor)
         public var control = Color.primary.opacity(0.06)
         public var hover = Color.primary.opacity(0.045)
-        /// A row inside a group card already sits on a fill, so its own states are quieter than a control's and stay a clear step apart from each other.
-        public var rowHover = Color.primary.opacity(0.03)
-        public var rowPressed = Color.primary.opacity(0.055)
         public var selected = Color.primary.opacity(0.08)
         public var hairline = Color.primary.opacity(0.07)
         public var group = Color.primary.opacity(0.035)

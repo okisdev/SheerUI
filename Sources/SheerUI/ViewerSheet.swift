@@ -55,6 +55,7 @@ public struct ViewerSheet<Content: View>: View {
             content
                 .defaultTextRole(.body, theme: theme)
                 .environment(\.hostsTabAccessory, true)
+                .environment(\.inGroupedList, false)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .overlayPreferenceValue(TabAccessoryKey.self, alignment: .topTrailing) { accessory in

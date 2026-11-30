@@ -53,11 +53,13 @@ public struct MenuCapsule<Content: View>: View {
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let current: Text
-    var height: CGFloat
+    var height: CGFloat?
     let content: () -> Content
     @State private var hovering = false
+    @Environment(\.onFloatingBar) private var onFloatingBar
 
-    public init(_ current: Text, height: CGFloat = Metrics.rowControl, @ViewBuilder content: @escaping () -> Content) {
+    /// With no `height`, the capsule matches its neighbours: a header control's height on a floating page header, a row control's elsewhere.
+    public init(_ current: Text, height: CGFloat? = nil, @ViewBuilder content: @escaping () -> Content) {
         self.current = current
         self.height = height
         self.content = content
@@ -73,8 +75,8 @@ public struct MenuCapsule<Content: View>: View {
             }
             .foregroundStyle(theme.palette.ink)
             .padding(.horizontal, theme.density.length(Metrics.space12))
-            .frame(height: theme.density.dimension(height))
-            .background(theme.palette.controlFill(hovering: hovering), in: .capsule)
+            .frame(height: theme.density.dimension(height ?? (onFloatingBar ? Metrics.control : Metrics.rowControl)))
+            .controlGround(theme.palette.controlFill(hovering: hovering), in: .capsule)
             .contentShape(.capsule)
             .animation(theme.motion.easeOut(theme.motion.hover, reduceMotion: reduceMotion), value: hovering)
         }

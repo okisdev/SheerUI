@@ -13,6 +13,7 @@ extension EnvironmentValues {
     @Entry var listRowReservesDisclosure = false
     @Entry var listRowNested = false
     @Entry fileprivate var selectedListRowID: AnyHashable?
+    @Entry fileprivate var marksListSelection = true
     @Entry fileprivate var listRowsUseAnyHashableIDs = false
 }
 
@@ -92,20 +93,15 @@ public struct ListPage<Commands: View, Rows: View, Detail: View>: View {
                         if let detailHeader {
                             values = detailHeader.environment
                             values.collectsDrillHeader = false
-                            values.onFloatingBar = floating
+                            values.onFloatingBar = true
                         }
                     }
                 }
-                .environment(\.onFloatingBar, floating)
+                .environment(\.onFloatingBar, true)
             }
         }
         .transformPreference(DrillHeaderKey.self) { $0 = nil }
         .modifier(DrillScope(value: showsDetail, showsDetail: showsDetail))
-    }
-
-    private var floating: Bool {
-        if #available(macOS 26, *) { return true }
-        return false
     }
 }
 
@@ -129,7 +125,7 @@ extension ListPage where Detail == EmptyView {
     }
 }
 
-/// The rows of a page: a scrolling column of groups whose text lines up with the header.
+/// The rows of a page: a scrolling column of groups whose text lines up with the header. A grouped list or a `.cards` form inside one joins its scroll and inset as more groups.
 public struct GroupedList<Content: View>: View {
     @Environment(\.theme) private var theme
     @ViewBuilder let content: Content
@@ -141,12 +137,18 @@ public struct GroupedList<Content: View>: View {
     /// A list that moves a selection builds its groups up front, so the keyboard can scroll to a row in a group not yet on screen; the rows inside each group stay lazy.
     private var selectable = false
 
+    @Environment(\.inGroupedList) private var nested
+
     public var body: some View {
-        scroll {
-            if selectable {
-                VStack(alignment: .leading, spacing: theme.density.length(Metrics.space18)) { content }
-            } else {
-                LazyVStack(alignment: .leading, spacing: theme.density.length(Metrics.space18)) { content }
+        if nested {
+            VStack(alignment: .leading, spacing: theme.density.length(Metrics.space18)) { content }
+        } else {
+            scroll {
+                if selectable {
+                    VStack(alignment: .leading, spacing: theme.density.length(Metrics.space18)) { content }
+                } else {
+                    LazyVStack(alignment: .leading, spacing: theme.density.length(Metrics.space18)) { content }
+                }
             }
         }
     }
@@ -162,6 +164,7 @@ public struct GroupedList<Content: View>: View {
     private func scroll(@ViewBuilder groups: () -> some View) -> some View {
         ScrollView {
             groups()
+                .environment(\.inGroupedList, true)
                 .padding(.horizontal, theme.density.length(Metrics.pageInset))
                 .padding(.top, theme.density.length(Metrics.space4))
                 .padding(.bottom, theme.density.length(Metrics.space24))
@@ -184,11 +187,13 @@ private struct GroupedListSelection<ID: Hashable>: ViewModifier {
     @Binding var selection: ID?
     let order: [ID]
     @FocusState private var focused: Bool
+    @State private var keyboarding = false
 
     func body(content: Content) -> some View {
         ScrollViewReader { proxy in
             content
                 .environment(\.selectedListRowID, selection.map { AnyHashable($0) })
+                .environment(\.marksListSelection, keyboarding)
                 .environment(\.listRowsUseAnyHashableIDs, ID.self == AnyHashable.self)
                 .backgroundPreferenceValue(SelectedRowActions.self) { actions in
                     Color.clear
@@ -200,6 +205,7 @@ private struct GroupedListSelection<ID: Hashable>: ViewModifier {
                                 disclosure.wrappedValue = direction == .right
                                 return
                             }
+                            keyboarding = true
                             let next = steppedSelection(from: selection, in: order, direction: direction)
                             if selection != next { selection = next }
                         }
@@ -210,7 +216,15 @@ private struct GroupedListSelection<ID: Hashable>: ViewModifier {
                         }
                 }
                 .transformPreference(SelectedRowActions.self) { $0 = nil }
-                .simultaneousGesture(TapGesture().onEnded { focused = true })
+                .simultaneousGesture(
+                    TapGesture().onEnded {
+                        focused = true
+                        keyboarding = false
+                    }
+                )
+                .onContinuousHover { phase in
+                    if case .active = phase, keyboarding { keyboarding = false }
+                }
                 .onChange(of: selection, initial: true) { _, id in
                     if let id { proxy.scrollTo(id) }
                 }
@@ -496,9 +510,7 @@ public enum ListRowRole: Sendable, Equatable {
     func fill(for interaction: RowInteraction, selected: Bool, in palette: Theme.Palette) -> Color {
         switch self {
         case .item where selected: palette.selected
-        case .item where interaction.pressed, .button where interaction.pressed: palette.rowPressed
-        case .item, .button: interaction.hovering ? palette.rowHover : .clear
-        case .static: .clear
+        case .item, .button, .static: .clear
         }
     }
 }
@@ -522,6 +534,7 @@ public struct ListRow<Trailing: View, Actions: View>: View {
     @Environment(\.listRowReservesDisclosure) private var reservesDisclosure
     @Environment(\.listRowNested) private var nested
     @Environment(\.selectedListRowID) private var selectedID
+    @Environment(\.marksListSelection) private var marksSelection
 
     public init(
         dot: Color? = nil, artwork: Artwork? = nil, title: String, meta: String, metaIsError: Bool = false, truncation: Text.TruncationMode = .tail,
@@ -557,7 +570,7 @@ public struct ListRow<Trailing: View, Actions: View>: View {
         let margin = theme.groups == .card ? theme.density.length(Metrics.space14) : 0
         let row =
             rowContent
-            .modifier(RowSurface(selected: isSelected, radius: theme.radius.row, listRole: role))
+            .modifier(RowSurface(selected: isSelected && marksSelection, radius: theme.radius.row, listRole: role))
             .padding(.horizontal, margin - Metrics.space8)
             .background {
                 if isSelected, let selectedID { Color.clear.id(selectedID) }

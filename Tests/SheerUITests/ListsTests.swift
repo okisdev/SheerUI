@@ -186,11 +186,10 @@ struct ListsTests {
     func rolesResolvePointerFeedback(hovering: Bool, pressed: Bool) {
         let pointer = RowInteraction(hovering: hovering, pressed: pressed)
         let palette = Theme.standard.palette
-        let feedback = pressed ? palette.rowPressed : hovering ? palette.rowHover : Color.clear
-        #expect(ListRowRole.item.fill(for: pointer, selected: false, in: palette) == feedback)
+        #expect(ListRowRole.item.fill(for: pointer, selected: false, in: palette) == .clear)
         #expect(ListRowRole.item.fill(for: pointer, selected: true, in: palette) == palette.selected)
         for selected in [false, true] {
-            #expect(ListRowRole.button.fill(for: pointer, selected: selected, in: palette) == feedback)
+            #expect(ListRowRole.button.fill(for: pointer, selected: selected, in: palette) == .clear)
             #expect(ListRowRole.static.fill(for: pointer, selected: selected, in: palette) == .clear)
         }
     }

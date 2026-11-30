@@ -59,14 +59,14 @@ private struct FigureContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: theme.density.length(Metrics.space3)) {
-            label.textRole(.rowMeta).foregroundStyle(theme.palette.secondaryInk)
+            label.textRole(.rowMeta).foregroundStyle(RowSecondaryInk())
             value
                 .font(theme.type.fixedFont(.figure, size: Theme.standard.type.figure.size))
                 .monospacedDigit()
                 .contentTransition(.numericText())
                 .foregroundStyle(warning ? theme.palette.warning : theme.palette.ink)
             if let detail {
-                detail.textRole(.rowMeta).foregroundStyle(theme.palette.secondaryInk)
+                detail.textRole(.rowMeta).foregroundStyle(RowSecondaryInk())
             }
         }
         .lineLimit(1)
@@ -79,11 +79,15 @@ private struct FigureContent: View {
 
 private struct FigureButtonStyle: ButtonStyle {
     @Environment(\.theme) var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var enabled
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(theme.palette.hover.opacity(hovering || configuration.isPressed ? 1 : 0), in: .rect(cornerRadius: theme.radius.row))
+            .environment(\.rowInteraction, RowInteraction(hovering: hovering && enabled, pressed: configuration.isPressed))
+            .opacity(configuration.isPressed ? 0.6 : 1)
             .onHover { hovering = $0 }
+            .animation(theme.motion.easeOut(theme.motion.hover, reduceMotion: reduceMotion), value: hovering)
     }
 }

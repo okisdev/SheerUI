@@ -42,6 +42,7 @@ struct RowSurface: ViewModifier {
         let state = RowInteraction(hovering: hovering && enabled && listRole != .static, pressed: (buttonPressed ?? pressed) && enabled)
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content
+            .opacity(listRole != nil && listRole != .static && state.pressed ? 0.6 : 1)
             .environment(\.rowInteraction, state)
             .background {
                 let color = listRole?.fill(for: state, selected: selected, in: theme.palette) ?? state.fill(in: theme.palette, selected: selected, sheet: sheet)
@@ -56,7 +57,7 @@ struct RowSurface: ViewModifier {
                 }
             }
             .background {
-                if state.hovering && buttonPressed == nil && (listRole == nil || listRole == .button) {
+                if state.hovering && buttonPressed == nil && listRole != .static {
                     RowPressTracking(pressed: $pressed)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)

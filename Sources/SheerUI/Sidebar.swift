@@ -18,16 +18,14 @@ public struct SidebarList<Item: Hashable, Rows: View>: View {
 
     public var body: some View {
         let height = theme.density.length(SidebarScale(mode: sizeMode, theme: theme).height)
-        let rowTop = (headerCenter ?? theme.density.pageHeaderCenter) - height / 2
         ScrollView {
             VStack(alignment: .leading, spacing: theme.density.length(Metrics.space12)) {
                 rows
             }
             .padding(.horizontal, theme.density.length(Metrics.space10))
-            .padding(.top, max(0, rowTop))
+            .padding(.top, Self.firstRowTop(headerCenter: headerCenter ?? theme.density.pageHeaderCenter, rowHeight: height))
             .padding(.bottom, theme.density.length(Metrics.space10))
         }
-        .padding(.top, min(0, rowTop))
         .scrollIndicators(.never)
         .focusable()
         .focused($focused)
@@ -38,6 +36,11 @@ public struct SidebarList<Item: Hashable, Rows: View>: View {
             guard next != selection else { return }
             selection = next
         }
+    }
+
+    /// The first row lines up with the page header where it can, but never rises above `Metrics.sidebarTop`, so the window controls keep clear space under them.
+    nonisolated static func firstRowTop(headerCenter: CGFloat, rowHeight: CGFloat) -> CGFloat {
+        max(Metrics.sidebarTop - Metrics.titlebarHeight, headerCenter - rowHeight / 2)
     }
 
     nonisolated static func step(from selection: Item, in order: [Item], direction: MoveCommandDirection) -> Item {

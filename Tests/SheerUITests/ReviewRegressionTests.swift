@@ -458,22 +458,22 @@ struct ReviewRegressionTests {
     }
 
     @Test(arguments: Theme.Density.allCases, [false, true])
-    func firstSidebarRowCentersOnPageHeader(density: Theme.Density, hasTitleBar: Bool) throws {
-        var rowCenter: CGFloat?
+    func firstSidebarRowCentersOnPageHeaderBelowTheWindowControls(density: Theme.Density, hasTitleBar: Bool) throws {
+        var rowFrame: CGRect?
         var commandCenter: CGFloat?
         let sidebar = SidebarList(selection: .constant(0), order: [0]) {
             SidebarRow(title: "First", systemImage: "circle", selected: true) {}
-                .onGeometryChange(for: CGFloat.self) {
-                    $0.frame(in: .global).midY
+                .onGeometryChange(for: CGRect.self) {
+                    $0.frame(in: .named("window"))
                 } action: {
-                    rowCenter = $0
+                    rowFrame = $0
                 }
         }
         .theme { $0.density = .comfortable }
         let page = Page(title: Text("Collection")) {
             Color.clear.frame(width: 12, height: 12)
                 .onGeometryChange(for: CGFloat.self) {
-                    $0.frame(in: .global).midY
+                    $0.frame(in: .named("window")).midY
                 } action: {
                     commandCenter = $0
                 }
@@ -497,13 +497,20 @@ struct ReviewRegressionTests {
                         page
                     }
                 }
-            }.theme { $0.density = density })
+            }
+            .coordinateSpace(.named("window"))
+            .theme { $0.density = density })
         let window = hostingWindow()
         defer { window.close() }
         window.contentView = host
         window.orderBack(nil)
-        try #require(layoutUntil(host) { rowCenter != nil && commandCenter != nil })
-        #expect(abs(try #require(rowCenter) - (try #require(commandCenter))) <= 1)
+        try #require(layoutUntil(host) { rowFrame != nil && commandCenter != nil })
+        let row = try #require(rowFrame)
+        let header = try #require(commandCenter)
+        #expect(row.minY >= Metrics.sidebarTop - 1)
+        if hasTitleBar || header - row.height / 2 >= Metrics.sidebarTop {
+            #expect(abs(row.midY - header) <= 1)
+        }
     }
 
     @Test func floatingHeadersReserveRoomForScrollingContent() throws {
