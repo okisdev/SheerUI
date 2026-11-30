@@ -129,6 +129,39 @@ struct DrillTests {
         #expect(lifetime == original)
     }
 
+    @Test func repeatedDrillsSettleInAWindow() throws {
+        func page(opened: Bool) -> some View {
+            ListPage(showsDetail: opened) {
+                ListRow(artwork: .computer, title: "Studio display", meta: "") { EmptyView() }.drillID(1)
+            } detail: {
+                VStack(spacing: 0) {
+                    PageHeader(title: "Devices", subject: Text("Studio display"), artwork: .computer) { EmptyView() }.drillID(1)
+                    Spacer()
+                }
+            }
+            .environment(\.pageTitle, Text("Devices"))
+            .frame(width: 400, height: 250)
+        }
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 400, height: 250), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: AnyView(page(opened: false)))
+        window.contentView = host
+        window.orderBack(nil)
+        let clock = ContinuousClock()
+        for opened in [true, false, true, false, true, false] {
+            host.rootView = AnyView(page(opened: opened))
+            let elapsed = clock.measure {
+                for _ in 0..<20 {
+                    host.layoutSubtreeIfNeeded()
+                    window.displayIfNeeded()
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+                }
+            }
+            #expect(elapsed < .seconds(3))
+        }
+    }
+
     @Test func listAndDetailUseOneHeaderBaseline() throws {
         func commandFrame(opened: Bool) throws -> CGRect {
             var frame = CGRect.null

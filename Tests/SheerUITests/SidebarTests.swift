@@ -26,6 +26,12 @@ struct SidebarTests {
         }
     }
 
+    @Test func firstRowStaysBelowTheWindowControls() {
+        let floor = Metrics.sidebarTop - Metrics.titlebarHeight
+        #expect(SidebarList<Int, EmptyView>.firstRowTop(headerCenter: 5, rowHeight: 32) == floor)
+        #expect(SidebarList<Int, EmptyView>.firstRowTop(headerCenter: 43, rowHeight: 32) == 27)
+    }
+
     @Test func fixedWidthIgnoresDrags() {
         #expect(SidebarWidth.fixed.clamped(400) == Metrics.sidebarWidth)
         #expect(SidebarWidth.fixed(240).clamped(100) == 240)

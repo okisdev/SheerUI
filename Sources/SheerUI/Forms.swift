@@ -20,22 +20,29 @@ public struct CardsFormStyle: FormStyle {
 extension EnvironmentValues {
     /// Set by a container that scrolls and sizes the form itself, such as a form sheet.
     @Entry var cardsFormEmbedded = false
+    /// Set by a grouped list, whose scroll and page inset a nested grouped list or form joins as more groups.
+    @Entry var inGroupedList = false
 }
 
 private struct CardsFormBody: View {
     @Environment(\.theme) var theme
     let content: FormStyleConfiguration.Content
     @Environment(\.cardsFormEmbedded) private var embedded
+    @Environment(\.inGroupedList) private var inList
 
     var body: some View {
-        if embedded {
+        if inList {
             sections
+        } else if embedded {
+            sections.padding(.horizontal, theme.density.length(Metrics.pageInset))
         } else {
             ScrollView {
                 sections
+                    .padding(.horizontal, theme.density.length(Metrics.pageInset))
                     .padding(.top, theme.density.length(Metrics.space8))
                     .padding(.bottom, theme.density.length(Metrics.space24))
             }
+            .scrollEdgesUnderBars()
         }
     }
 
@@ -46,7 +53,6 @@ private struct CardsFormBody: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, theme.density.length(Metrics.pageInset))
     }
 }
 

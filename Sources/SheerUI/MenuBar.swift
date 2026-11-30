@@ -194,39 +194,82 @@ public struct MenuBarBattery: View {
 
 // MARK: - Popover panel
 
-/// The popover of a status item: its sections as separate cards on the popover's own material, so
-/// each reading is a block the eye lands on rather than a run of lines.
+/// How a menu bar panel parts its sections.
+public enum MenuBarPanelStyle: Sendable {
+    /// One opaque surface with a hairline between sections, for a panel whose sections each hold a little.
+    case plain
+    /// Each section on a card of its own over the popover's material, for dense panels of readings.
+    case cards
+}
+
+extension EnvironmentValues {
+    @Entry var menuBarPanelStyle = MenuBarPanelStyle.plain
+}
+
+/// The popover of a status item. By default its sections sit on one opaque surface parted by hairlines, so a panel of short sections reads as one list; `.cards` lifts each section onto a card of its own. A plain panel has two edges: hairlines and row fills reach 12 points from its sides, and text and controls stand 20 points in, so a highlighted row is exactly as wide as the hairlines around it.
 public struct MenuBarPanel<Content: View>: View {
     @Environment(\.theme) private var theme
+    @Environment(\.pixelLength) private var pixel
+    let style: MenuBarPanelStyle
     @ViewBuilder let content: Content
 
-    public init(@ViewBuilder content: () -> Content) {
+    public init(style: MenuBarPanelStyle = .plain, @ViewBuilder content: () -> Content) {
+        self.style = style
         self.content = content()
     }
 
     public var body: some View {
         let length = theme.density.length
-        VStack(alignment: .leading, spacing: length(Metrics.space6)) {
-            Group(subviews: content) { sections in
-                ForEach(sections) { section in
-                    section
-                        .padding(.horizontal, length(Metrics.space12))
-                        .padding(.vertical, length(Metrics.space10))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            theme.palette.group == Theme.standard.palette.group ? Color.menuCard : theme.palette.group,
-                            in: .rect(cornerRadius: theme.radius.card * 0.75, style: .continuous)
-                        )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: theme.radius.card * 0.75, style: .continuous)
-                                .strokeBorder(
-                                    theme.palette.hairline == Theme.standard.palette.hairline ? theme.palette.ink.opacity(0.08) : theme.palette.hairline,
-                                    lineWidth: 0.5)
+        Group {
+            switch style {
+            case .plain:
+                VStack(alignment: .leading, spacing: 0) {
+                    Group(subviews: content) { sections in
+                        ForEach(sections) { section in
+                            if section.id != sections.first?.id {
+                                Rectangle()
+                                    .fill(theme.palette.hairline)
+                                    .frame(height: pixel)
+                                    .padding(.horizontal, length(Metrics.space12))
+                            }
+                            section
+                                .padding(.horizontal, length(Metrics.space20))
+                                .padding(.vertical, length(Metrics.space10))
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
+                    }
                 }
+                .padding(.vertical, length(Metrics.space4))
+                .background(theme.palette.sheet)
+            case .cards:
+                VStack(alignment: .leading, spacing: length(Metrics.space6)) {
+                    Group(subviews: content) { sections in
+                        ForEach(sections) { section in
+                            section
+                                .padding(.horizontal, length(Metrics.space12))
+                                .padding(.vertical, length(Metrics.space10))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(
+                                    theme.palette.group == Theme.standard.palette.group ? Color.menuCard : theme.palette.group,
+                                    in: .rect(cornerRadius: theme.radius.card * 0.75, style: .continuous)
+                                )
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: theme.radius.card * 0.75, style: .continuous)
+                                        .strokeBorder(
+                                            theme.palette.hairline == Theme.standard.palette.hairline
+                                                ? theme.palette.ink.opacity(0.08) : theme.palette.hairline,
+                                            lineWidth: 0.5)
+                                }
+                        }
+                    }
+                }
+                .padding(length(Metrics.space8))
             }
         }
-        .padding(length(Metrics.space8))
+        .environment(\.menuBarPanelStyle, style)
+        .theme { theme in
+            if style == .plain { theme.groups = .plain }
+        }
         .frame(width: length(Metrics.menuPanelWidth))
         .textRole(.rowMeta)
         .foregroundStyle(theme.palette.ink)
@@ -234,10 +277,10 @@ public struct MenuBarPanel<Content: View>: View {
     }
 }
 
-/// One card of a panel, under a name in the accent color so a panel of several cards reads as a
-/// stack of named parts. The trailing slot holds column titles or one small command.
+/// One section of a panel under its name: in secondary ink on a plain panel, where it only parts a list, and in the accent color on cards, where a panel reads as a stack of named parts. The trailing slot holds column titles or one small command.
 public struct MenuBarSection<Trailing: View, Content: View>: View {
     @Environment(\.theme) private var theme
+    @Environment(\.menuBarPanelStyle) private var style
     let title: Text
     @ViewBuilder let trailing: Trailing
     @ViewBuilder let content: Content
@@ -257,7 +300,7 @@ public struct MenuBarSection<Trailing: View, Content: View>: View {
             HStack(spacing: theme.density.length(Metrics.space8)) {
                 title
                     .font(theme.type.font(.rowMeta, standardWeight: .semibold))
-                    .foregroundStyle(theme.palette.accentStyle)
+                    .foregroundStyle(style == .cards ? AnyShapeStyle(theme.palette.accentStyle) : AnyShapeStyle(theme.palette.secondaryInk))
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: theme.density.length(Metrics.space8))
                 trailing
@@ -604,8 +647,8 @@ public struct MenuBarCommands<Content: View>: View {
         HStack(spacing: theme.density.length(Metrics.space8)) {
             content
                 .buttonStyle(.capsule)
-            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

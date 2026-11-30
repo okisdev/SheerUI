@@ -83,7 +83,9 @@ private struct FigureButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(theme.palette.hover.opacity(hovering || configuration.isPressed ? 1 : 0), in: .rect(cornerRadius: theme.radius.row))
+            .environment(\.rowInteraction, RowInteraction(hovering: hovering, pressed: configuration.isPressed))
+            .opacity(configuration.isPressed ? 0.6 : 1)
             .onHover { hovering = $0 }
+            .animation(theme.motion.easeOut(theme.motion.hover, reduceMotion: false), value: hovering)
     }
 }

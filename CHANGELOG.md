@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.6
+
+- a pop up lines its edge up with the control that opened it, leading to leading or trailing to trailing, instead of lining its row text up with the control's text
+- `MenuCapsule` and `MenuPicker` on a floating page header take the header controls' height and Liquid Glass; elsewhere they keep the row control height and fill
+- rows in a group card and figures no longer draw a fill on hover or press: hover brightens their secondary text and reveals row commands, a press dims the row, and only the selection keeps a fill; `Theme.Palette.rowHover` and `rowPressed` are removed
+- the plain `MenuBarPanel` style is the default: one opaque surface with hairlines between sections, section names in secondary ink, rows aligned with their section names, and `.cards` for the earlier look
+- pop ups in a window too small to hold them open toward the side the screen has room on and never cover the menu bar
+- `MenuBarCommands` fills the panel width so a `Spacer` in its content pushes trailing commands to the edge
+- a `GroupedList` or `.cards` form inside a `GroupedList` joins the outer list's scroll and inset as more groups instead of scrolling inside it, and a form that scrolls by itself fades under a floating header like a list
+- content scrolling under a floating page header fades at its edge in a `SidebarWindow` too, where the transparent title bar used to drop the edge effect and let rows run under the header's controls
+- a sidebar's first row never rises above `Metrics.sidebarTop`, so a window without a title bar keeps clear space under its window controls; it still lines up with the page header when that sits lower
+
 ## 0.1.5
 
 - drill titles crossfade at their leading edge, preserving each title’s truncation as artwork scales between the row and header. Use `.matchedLabel(id:in:isSource:)` to match labels in a shared namespace

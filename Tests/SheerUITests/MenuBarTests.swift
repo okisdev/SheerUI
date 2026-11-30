@@ -20,11 +20,25 @@ struct MenuBarTests {
         #expect(wider.height == reserved.height)
     }
 
-    @Test func setsEachSectionOnItsOwnCard() throws {
+    @Test func partsPlainSectionsWithHairlines() throws {
         let empty = try size(MenuBarPanel { EmptyView() })
         let single = try size(MenuBarPanel { Color.clear.frame(height: 20) })
         let multiple = try size(
             MenuBarPanel {
+                Color.clear.frame(height: 20)
+                Color.clear.frame(height: 30)
+            })
+        #expect(empty == CGSize(width: 300, height: 8))
+        #expect(single == CGSize(width: 300, height: 48))
+        #expect(multiple.width == 300)
+        #expect(multiple.height > 48 + 50 && multiple.height <= 48 + 51)
+    }
+
+    @Test func setsEachSectionOnItsOwnCard() throws {
+        let empty = try size(MenuBarPanel(style: .cards) { EmptyView() })
+        let single = try size(MenuBarPanel(style: .cards) { Color.clear.frame(height: 20) })
+        let multiple = try size(
+            MenuBarPanel(style: .cards) {
                 Color.clear.frame(height: 20)
                 Color.clear.frame(height: 30)
             })

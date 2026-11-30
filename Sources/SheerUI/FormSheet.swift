@@ -64,6 +64,7 @@ public struct FormSheet<Content: View, Secondary: View>: View {
             ScrollView {
                 content
                     .environment(\.cardsFormEmbedded, true)
+                    .environment(\.inGroupedList, false)
                     .formStyle(.cards)
                     .onGeometryChange(for: CGFloat.self) {
                         $0.size.height

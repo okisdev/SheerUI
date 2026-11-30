@@ -347,7 +347,6 @@ private struct ScrollIntoView: NSViewRepresentable {
     isolated deinit { close() }
     private var presentation: PopUpPresentation?
     /// How far a menu's row text sits in from the panel's edge, so the menu opens with its text on the control's.
-    private var textInset: CGFloat = 0
     private var monitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
 
@@ -357,7 +356,6 @@ private struct ScrollIntoView: NSViewRepresentable {
             return
         }
         guard let anchor, let window = anchor.window else { return }
-        textInset = menu ? Self.inset + Self.rowPadding : 0
         let animation: Animation? = environment.accessibilityReduceMotion ? nil : .spring(duration: environment.theme.motion.fold, bounce: 0)
         let presentation = PopUpPresentation(animation: animation)
         self.presentation = presentation
@@ -410,18 +408,25 @@ private struct ScrollIntoView: NSViewRepresentable {
         }
     }
 
-    /// Under the control when the panel fits inside the window there, else on whichever side of it the window has more room, so a control at the window's foot opens upward; a menu's row text on the control's text, or trailing edges when the panel would pass the window's side; then kept on screen.
+    /// Under the control when the panel fits inside the window there; in a window too small to hold it, such as a menu bar popover, under the control when the screen has room there; else on whichever side has more room, so a control at the window's foot opens upward. The panel's leading edge meets the control's, or the trailing edges meet when the panel would pass the window's side, and the panel stays inside the screen's visible frame, never over the menu bar.
     private func origin(for size: CGSize, at control: CGRect, in window: NSWindow) -> CGPoint {
         let room = Self.shadowRoom
         let gap: CGFloat = 4
         let height = size.height - room * 2
         let visible = window.screen?.visibleFrame ?? .infinite
-        let roomBelow = control.minY - max(window.frame.minY, visible.minY)
-        let roomAbove = min(window.frame.maxY, visible.maxY) - control.maxY
-        let below = height + gap <= roomBelow || roomBelow >= roomAbove
-        var origin = CGPoint(x: control.minX - room - textInset, y: below ? control.minY - gap - size.height + room : control.maxY + gap - room)
-        if origin.x + size.width - room > window.frame.maxX { origin.x = control.maxX - size.width + room + textInset }
+        let windowBelow = control.minY - max(window.frame.minY, visible.minY)
+        let windowAbove = min(window.frame.maxY, visible.maxY) - control.maxY
+        let screenBelow = control.minY - visible.minY
+        let screenAbove = visible.maxY - control.maxY
+        let fitsInWindow = height + gap <= windowBelow || height + gap <= windowAbove
+        let below =
+            fitsInWindow
+            ? height + gap <= windowBelow || windowBelow >= windowAbove
+            : height + gap <= screenBelow || screenBelow >= screenAbove
+        var origin = CGPoint(x: control.minX - room, y: below ? control.minY - gap - size.height + room : control.maxY + gap - room)
+        if origin.x + size.width - room > window.frame.maxX { origin.x = control.maxX - size.width + room }
         origin.x = min(max(origin.x, visible.minX - room), visible.maxX - size.width + room)
+        origin.y = min(max(origin.y, visible.minY - room), visible.maxY - size.height + room)
         return origin
     }
 

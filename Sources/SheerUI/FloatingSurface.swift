@@ -76,7 +76,8 @@ extension View {
 
     /// Room for a header drawn over the content by an overlay, such as one that shows commands the content sends up: content scrolls under it and fades at its edge on macOS 26; earlier, a plain inset.
     @ViewBuilder func floatingBarRoom(density: Theme.Density) -> some View {
-        let room = Color.clear.frame(height: density.pageHeaderExtent).allowsHitTesting(false)
+        // A bar that draws nothing loses its scroll edge effect when the scroll view sits under a transparent title bar, so the room draws an invisible fill.
+        let room = Color.black.opacity(0.001).frame(height: density.pageHeaderExtent).allowsHitTesting(false).accessibilityHidden(true)
         let spacing = density.length(Metrics.barPadding)
         if #available(macOS 26, *) {
             safeAreaBar(edge: .top, spacing: spacing) { room }

@@ -61,19 +61,23 @@ public struct Page<Commands: View, Content: View>: View {
     }
 
     public var body: some View {
-        content
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .defaultTextRole(.body, theme: theme)
-            .floatingBarRoom(density: theme.density)
-            .overlayPreferenceValue(PageCommandsKey.self, alignment: .top) { sent in
-                FloatingGroup {
-                    PageHeader(title: title, meta: meta) {
-                        commands
-                        sent?.view
-                    }
+        DrillStack(showsDetail: false, back: {}) {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .floatingBarRoom(density: theme.density)
+        } detail: {
+            EmptyView()
+        }
+        .defaultTextRole(.body, theme: theme)
+        .overlayPreferenceValue(PageCommandsKey.self, alignment: .top) { sent in
+            FloatingGroup {
+                PageHeader(title: title, meta: meta) {
+                    commands
+                    sent?.view
                 }
-                .environment(\.onFloatingBar, true)
             }
+            .environment(\.onFloatingBar, true)
+        }
     }
 }
 

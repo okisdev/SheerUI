@@ -96,19 +96,14 @@ struct MatchedLabel<ID: Hashable>: ViewModifier {
                     }
                     .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                     .coordinateSpace(name: space)
-                    .matchedGeometryEffect(id: id, in: namespace, properties: .frame, anchor: anchor, isSource: false)
+                    .matchedGeometryEffect(id: id, in: namespace, properties: .frame, anchor: anchor, isSource: isSource)
                     .fixedSize()
             } else {
                 ViewThatFits(in: .horizontal) {
                     content.fixedSize()
                     content.fixedSize(horizontal: false, vertical: true)
                 }
-                .matchedGeometryEffect(id: id, in: namespace, properties: .position, anchor: anchor, isSource: false)
-            }
-        }
-        .background {
-            if isSource {
-                Color.clear.matchedGeometryEffect(id: id, in: namespace, properties: .position, anchor: anchor)
+                .matchedGeometryEffect(id: id, in: namespace, properties: .position, anchor: anchor, isSource: isSource)
             }
         }
         .transition(.opacity)
