@@ -57,7 +57,7 @@ struct RowSurface: ViewModifier {
                 }
             }
             .background {
-                if state.hovering && buttonPressed == nil && (listRole == nil || listRole == .button) {
+                if state.hovering && buttonPressed == nil && listRole != .static {
                     RowPressTracking(pressed: $pressed)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)

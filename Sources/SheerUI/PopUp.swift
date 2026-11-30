@@ -368,6 +368,8 @@ private struct ScrollIntoView: NSViewRepresentable {
                 let accessibilityEnabled = host.accessibilityEnabled
                 host = environment
                 host.accessibilityEnabled = accessibilityEnabled
+                host.onFloatingBar = false
+                host.inGroupedList = false
             }
         let hosting = PopUpHostingView(rootView: root)
         let size = hosting.fittingSize

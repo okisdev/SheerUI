@@ -93,20 +93,15 @@ public struct ListPage<Commands: View, Rows: View, Detail: View>: View {
                         if let detailHeader {
                             values = detailHeader.environment
                             values.collectsDrillHeader = false
-                            values.onFloatingBar = floating
+                            values.onFloatingBar = true
                         }
                     }
                 }
-                .environment(\.onFloatingBar, floating)
+                .environment(\.onFloatingBar, true)
             }
         }
         .transformPreference(DrillHeaderKey.self) { $0 = nil }
         .modifier(DrillScope(value: showsDetail, showsDetail: showsDetail))
-    }
-
-    private var floating: Bool {
-        if #available(macOS 26, *) { return true }
-        return false
     }
 }
 

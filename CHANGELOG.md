@@ -11,6 +11,7 @@
 - a `GroupedList` or `.cards` form inside a `GroupedList` joins the outer list's scroll and inset as more groups instead of scrolling inside it, and a form that scrolls by itself fades under a floating header like a list
 - content scrolling under a floating page header fades at its edge in a `SidebarWindow` too, where the transparent title bar used to drop the edge effect and let rows run under the header's controls
 - a sidebar's first row never rises above `Metrics.sidebarTop`, so a window without a title bar keeps clear space under its window controls; it still lines up with the page header when that sits lower
+- a pop up or `ViewerSheet` lays out its menus, lists, and forms as its own surface instead of inheriting the floating header or grouped list of the control that opened it
 
 ## 0.1.5
 
