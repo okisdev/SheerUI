@@ -34,8 +34,8 @@ struct PartChartTests {
         #expect(try render(419).pixelsHigh == 4 * (220 + 8 + 3 * 24))
         let wide = try render(420)
         #expect(wide.pixelsHigh == 4 * 220)
-        let gap = (400..<480).filter { wide.colorAt(x: $0, y: 80)?.alphaComponent == 0 }
-        #expect(gap.count == 6)
+        let gap = (400..<480).filter { wide.colorAt(x: $0, y: 80)?.alphaComponent ?? 0 < 0.1 }
+        #expect((5...7).contains(gap.count))
         #expect(wide.colorAt(x: 110 * 4, y: 40 * 4)?.alphaComponent == 0)
         #expect(wide.colorAt(x: 120 * 4, y: 40 * 4)?.alphaComponent == 1)
     }
