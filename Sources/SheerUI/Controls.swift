@@ -236,7 +236,7 @@ public struct CapsuleTabs<Value: Hashable>: View {
             ForEach(options, id: \.value) { option in
                 let chosen = option.value == selection
                 Button {
-                    withAnimation(reduceMotion ? nil : .snappy(duration: theme.motion.fold)) { selection = option.value }
+                    selection = option.value
                 } label: {
                     HStack(spacing: theme.density.length(Metrics.space4)) {
                         option.title
@@ -257,6 +257,7 @@ public struct CapsuleTabs<Value: Hashable>: View {
                 .accessibilityAddTraits(chosen ? .isSelected : [])
             }
         }
+        .animation(theme.motion.tabSlide(reduceMotion: reduceMotion), value: selection)
         .padding(theme.density.length(Metrics.space2))
         .frame(height: theme.density.dimension(size))
         .controlGround(theme.palette.control, in: .capsule, interactive: false)

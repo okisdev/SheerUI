@@ -1,3 +1,4 @@
+import Accessibility
 import AppKit
 import SwiftUI
 import Synchronization
@@ -7,6 +8,686 @@ import Testing
 
 @MainActor
 struct ReviewRegressionTests {
+    @Test(arguments: [(0, nil, 0), (10, nil, 10), (12, nil, 10), (4, 2, 2), (2, -1, 0)] as [(Int, Int?, Int)])
+    func rankedBarsRevealOnlyHiddenRows(count: Int, limit: Int?, initiallyVisible: Int) throws {
+        let rows = (0..<count).map { index in
+            RankedBars.Row(name: Text(verbatim: "Row [\(index)]"), value: Text(verbatim: "\(index)"), fraction: 0.5, slot: index)
+        }
+        let bars = limit.map { RankedBars(rows: rows, limit: $0) } ?? RankedBars(rows: rows)
+        let host = NSHostingView(rootView: bars.environment(\.locale, Locale(identifier: "en_US")).environment(\.accessibilityEnabled, true))
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        func visibleRows() -> [Int] {
+            rows.indices.filter { index in
+                accessibilityElement(in: host) {
+                    let value: String? = $0.accessibilityValue?()
+                    return $0.accessibilityRole?() == .staticText && value == "Row [\(index)]"
+                } != nil
+            }
+        }
+        try #require(layoutUntil(host) { visibleRows() == Array(0..<initiallyVisible) })
+        let hidden = count - initiallyVisible
+        let title = "Show \(hidden) more"
+        func hasDisclosure() -> Bool { accessibilityElement(in: host) { $0.accessibilityRole?() == .button } != nil }
+        if hidden > 0 {
+            let button = try #require(accessibilityButton(title, in: host))
+            #expect(button.accessibilityPerformPress?() == true)
+            try #require(layoutUntil(host) { visibleRows() == Array(rows.indices) })
+            let collapse = try #require(accessibilityButton("Collapse", in: host))
+            #expect(collapse.accessibilityPerformPress?() == true)
+            #expect(layoutUntil(host) { visibleRows() == Array(0..<initiallyVisible) && accessibilityButton(title, in: host) != nil })
+        } else {
+            #expect(!hasDisclosure())
+        }
+    }
+
+    @Test func raincloudExposesRowSummariesAndSkipsVisualAxisLabels() throws {
+        let chart = Raincloud(rows: [.init(name: "Samples", slot: 3, samples: [0, 10, 20])]) { "Reading \($0)" }
+        let host = NSHostingView(rootView: chart.environment(\.accessibilityEnabled, true))
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        try #require(
+            layoutUntil(host) {
+                accessibilityElement(in: host) {
+                    $0.accessibilityLabel?() == "Samples" && $0.accessibilityHelp?()?.contains("Reading 10.0") == true
+                } != nil
+            })
+        #expect(
+            accessibilityElement(in: host) {
+                let value: String? = $0.accessibilityValue?()
+                return $0.accessibilityLabel?()?.hasPrefix("Reading ") == true || value?.hasPrefix("Reading ") == true
+            } == nil)
+    }
+
+    @Test func chartCanvasExposesSampleSummaryAndDescriptor() throws {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let end = start.addingTimeInterval(5)
+        let series = [
+            ChartSeries(name: "Series A", slot: 0, points: [(start, 7), (end, 3)]),
+            ChartSeries(name: "Series B", slot: 1, points: [(start, 2), (end, 9)])
+        ]
+        func chart(hiding hidden: Set<Int>) -> some View {
+            SampleChart(series: series, references: [.init(value: 11, name: "Ceiling")]) { "Value \(Int($0))" }
+                .forecast(to: 12, name: "Forecast")
+                .environment(\.chartHiddenSeries, hidden)
+                .environment(\.locale, Locale(identifier: "en_US"))
+                .environment(\.accessibilityEnabled, true)
+        }
+        let host = NSHostingView(rootView: chart(hiding: []))
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        func canvas() -> AnyObject? {
+            accessibilityElement(in: host) { $0.accessibilityLabel?() == "Chart" }
+        }
+        let summaryA = "Series A\nLatest Value 3, peak Value 7"
+        let summaryB = "Series B\nLatest Value 9, peak Value 9"
+        try #require(layoutUntil(host) { canvas()?.accessibilityValueDescription?() == "\(summaryA)\n\(summaryB)" })
+        let descriptor = try #require((canvas() as? any AXChart)?.accessibilityChartDescriptor)
+        #expect(descriptor.series.map(\.name) == ["Series A", "Series B", "Forecast", "Ceiling"])
+        #expect(descriptor.series.first { $0.name == "Forecast" }?.dataPoints.last?.yValue?.__number == 15)
+        #expect(descriptor.series.last?.dataPoints.compactMap { $0.yValue?.__number } == [11, 11])
+
+        host.rootView = chart(hiding: [0])
+        try #require(layoutUntil(host) { canvas()?.accessibilityValueDescription?() == summaryB })
+        let updated = try #require((canvas() as? any AXChart)?.accessibilityChartDescriptor)
+        #expect(updated.series.map(\.name) == ["Series B", "Forecast", "Ceiling"])
+        #expect(updated.series.first { $0.name == "Forecast" }?.dataPoints.last?.yValue?.__number == 12)
+    }
+
+    @Test func chartMarkerReadsItsDateAndVisualTicksStayHidden() throws {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let date = start.addingTimeInterval(1500)
+        let locale = Locale(identifier: "en_US")
+        let chart = SampleChart(series: [], mode: .line, domain: start...start.addingTimeInterval(3600), markers: [.init(date: date, name: "Event")]) {
+            _ in "Axis value"
+        }
+        let host = NSHostingView(rootView: chart.environment(\.locale, locale).environment(\.timeZone, .gmt).environment(\.accessibilityEnabled, true))
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        let expected = date.formatted(Date.FormatStyle(locale: locale, timeZone: .gmt))
+        #expect(
+            layoutUntil(host) {
+                accessibilityElement(in: host) { $0.accessibilityLabel?() == "Event" && $0.accessibilityValueDescription?() == expected } != nil
+            })
+        #expect(accessibilityElement(in: host) { $0.accessibilityRole?() == .staticText } == nil)
+    }
+
+    @Test(arguments: [LayoutDirection.leftToRight, .rightToLeft])
+    func stateStripHoverDisplaysTheResolvedSpanGapAndMark(direction: LayoutDirection) throws {
+        let start = Date(timeIntervalSinceReferenceDate: 50520)
+        let middle = start.addingTimeInterval(4380)
+        let end = middle.addingTimeInterval(4380)
+        let mark = StateStrip.Mark(date: middle.addingTimeInterval(2190), label: Text(verbatim: "Inspection"))
+        let row = StateStrip.Row(name: "", spans: [.init(start: start.addingTimeInterval(-4380), end: middle, state: .running)], marks: [mark])
+        let locale = Locale(identifier: "en_GB")
+        let strip = StateStrip(rows: [row], domain: start...end)
+            .frame(width: 400, height: 120, alignment: .top)
+        let band = StateStrip.Band(row, in: start...end)
+        let scale = RowTimeScale(domain: start...end, width: 336)
+        let interval = Date.IntervalFormatStyle(locale: locale, timeZone: .gmt).hour().minute()
+        let duration = Duration.seconds(4380).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated).locale(locale))
+        let time = mark.date.formatted(Date.FormatStyle(locale: locale, timeZone: .gmt).hour().minute().second())
+        try checkTimeHover(
+            strip, direction: direction, locale: locale, width: scale.width, y: 12,
+            readings: [
+                (scale.width * 0.25, "Running\n\((start..<middle).formatted(interval)) (\(duration))"),
+                (scale.width * 0.90, "Not recorded\n\((middle..<end).formatted(interval)) (\(duration))"),
+                (scale.width * 0.75, "Inspection\n\(time)")
+            ]
+        ) { band.tooltip(at: $0, scale: scale, timeZone: .gmt) }
+    }
+
+    @Test(arguments: [LayoutDirection.leftToRight, .rightToLeft], [false, true])
+    func timelineLaneHoverPrioritizesMarksWithinFourPoints(direction: LayoutDirection, grouped: Bool) throws {
+        let start = Date(timeIntervalSinceReferenceDate: 50520)
+        func date(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
+        let locale = Locale(identifier: "en_GB")
+        let clock = Date.FormatStyle(locale: locale, timeZone: .gmt).hour().minute().second()
+        let lane = TimelineLane(
+            samples: [.init(date: start, value: 3), .init(date: date(200), value: nil)], domain: start...date(400), scale: 0...5,
+            marks: [
+                .init(date: date(100), tone: \.warning, label: "Earlier mark"),
+                .init(date: date(100), tone: \.ok, label: Text(verbatim: "Inspection"))
+            ]
+        ) { "\($0) MB" }
+        let plot = Group {
+            if grouped {
+                TimelineLaneGroup(spacing: 4) {
+                    TimelineLane(samples: [], domain: start...date(400), scale: 0...5) { $0.formatted() }
+                    lane
+                }
+            } else {
+                lane
+            }
+        }
+        .frame(width: 400, height: 120, alignment: .top)
+        let scale = RowTimeScale(domain: start...date(400), width: 400)
+        try checkTimeHover(
+            plot, direction: direction, locale: locale, width: scale.width, y: grouped ? 25 : 7,
+            readings: [
+                (104, "Inspection\n\(clock.format(date(100)))"),
+                (105, "\(clock.format(date(105)))\n3.0 MB"),
+                (200, "\(clock.format(date(200)))\nNot running")
+            ]
+        ) { lane.tooltip(at: CGPoint(x: $0, y: 7), time: scale, timeZone: .gmt) }
+    }
+
+    @Test func groupedTimelineLanesMountOneRegionAndOnlyReadThePointedLane() throws {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let domain = start...start.addingTimeInterval(400)
+        var readings: Set<Int> = []
+        var moment: Binding<ChartHover>?
+        let lanes = TimelineLaneGroup(spacing: 4) {
+            ForEach(0..<200, id: \.self) { index in
+                TimelineLane(samples: [.init(date: start, value: Double(index))], domain: domain, scale: 0...200) { value in
+                    readings.insert(index)
+                    return value.formatted()
+                }
+            }
+        }
+        .frame(width: 400, height: 120, alignment: .top)
+        .clipped()
+        .background {
+            ChartHoverReader { hover in
+                let _ = moment = hover
+                Color.clear
+            }
+        }
+        .chartHoverScope()
+        let pointer = ChartPointerLocation()
+        let host = NSHostingView(rootView: lanes.environment(pointer))
+        let window = try hoverWindow(hosting: host, size: CGSize(width: 400, height: 120))
+        defer { window.close() }
+        try #require(layoutUntil(host) { moment != nil })
+        #expect(pointerRegionCount(in: host) == 1)
+        for index in [0, 3, 1] {
+            readings.removeAll()
+            let x = CGFloat(25 + index)
+            pointer.point = CGPoint(x: x, y: CGFloat(7 + 18 * index))
+            try #require(
+                layoutUntil(host) {
+                    guard let date = moment?.wrappedValue.date else { return false }
+                    return abs(date.timeIntervalSince(start) - x) < 1e-9 && !readings.isEmpty
+                })
+            #expect(readings == [index])
+        }
+    }
+
+    private func hoverWindow(hosting host: NSView, size: CGSize) throws -> NSWindow {
+        let window = hostingWindow()
+        window.ignoresMouseEvents = true
+        window.contentView = host
+        window.setContentSize(size)
+        try #require(layoutUntil(host) { pointerRegionCount(in: host) > 0 })
+        return window
+    }
+
+    private func pointerRegionCount(in view: NSView) -> Int {
+        if view is ChartPointerView { return 1 }
+        return view.subviews.reduce(0) { $0 + pointerRegionCount(in: $1) }
+    }
+
+    private func checkTimeHover(
+        _ plot: some View, direction: LayoutDirection, locale: Locale, width: CGFloat, y: CGFloat, readings: [(CGFloat, String)], tooltip: (CGFloat) -> Text?
+    ) throws {
+        let pointer = ChartPointerLocation()
+        var environment = EnvironmentValues()
+        environment.locale = locale
+        environment.timeZone = .gmt
+        let host = NSHostingView(
+            rootView: plot.environment(pointer).environment(\.layoutDirection, direction).environment(\.locale, locale).environment(\.timeZone, .gmt))
+        let window = try hoverWindow(hosting: host, size: CGSize(width: 400, height: 120))
+        defer { window.close() }
+
+        func anchor(in view: NSView) -> ChartTooltip<Text>.Anchor? {
+            if let anchor = view as? ChartTooltip<Text>.Anchor { return anchor }
+            return view.subviews.lazy.compactMap { anchor(in: $0) }.first
+        }
+        for (leading, expected) in readings {
+            #expect(tooltip(leading)?._resolveText(in: environment) == expected)
+            pointer.point = CGPoint(x: direction == .leftToRight ? leading : width - leading, y: y)
+            #expect(
+                layoutUntil(host) {
+                    guard let card = anchor(in: host)?.card, host.subviews.contains(where: { $0 is NSHostingView<AnyView> && !$0.frame.isEmpty }) else {
+                        return false
+                    }
+                    return card.view.content._resolveText(in: card.environment) == expected
+                }, Comment(rawValue: expected))
+        }
+    }
+
+    @Test func timelineLaneAnnouncesEachVisibleRunAndItsPeak() {
+        func date(_ minute: Int) -> Date { Date(timeIntervalSinceReferenceDate: Double(minute * 60)) }
+        let domain = date(842)...date(1050)
+        let samples: [TimelineLane.Sample] = [
+            .init(date: date(950), value: 738.9), .init(date: date(840), value: 10),
+            .init(date: date(1010), value: nil), .init(date: date(1020), value: 17)
+        ]
+        let clock = Date.FormatStyle(locale: Locale(identifier: "en_US"), timeZone: .gmt).hour().minute()
+        let expected =
+            "Running \(clock.format(date(842))) to \(clock.format(date(1010))), peak 738.9 MB\nRunning \(clock.format(date(1020))) to \(clock.format(date(1050))), peak 17.0 MB"
+        for (input, summary) in [(samples, expected), ([], "Not running")] {
+            let lane = TimelineLane(samples: input, domain: domain, scale: 0...800) { "\($0) MB" }
+            #expect(
+                chartContains(lane.environment(\.timeZone, .gmt)) {
+                    let value: String? = $0.accessibilityValue?()
+                    return $0.accessibilityRole?() == .image && value == summary
+                })
+        }
+        let translated = TimelineLane(samples: samples, domain: domain, scale: 0...800) { "\($0) MB" }
+            .environment(\.locale, Locale(identifier: "zh-Hant"))
+        #expect(
+            chartContains(translated) {
+                let value: String? = $0.accessibilityValue?()
+                return value?.contains("峰值738.9 MB") == true
+            })
+    }
+
+    @Test func stateStripLegendShowsTotalsForVisibleRowsInTheViewLocale() throws {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let end = start.addingTimeInterval(3600)
+        let row = StateStrip.Row(name: "A", spans: [.init(start: start, end: start.addingTimeInterval(1800), state: .running)])
+        let stopped = StateStrip.Row(name: "B", spans: [.init(start: start, end: end, state: .stopped)])
+        let locale = Locale(identifier: "zh-Hant")
+        let strip = StateStrip(rows: [stopped, row, row], domain: start...end)
+            .environment(\.chartHiddenSeries, [0])
+            .environment(\.locale, locale)
+            .environment(\.accessibilityEnabled, true)
+        let host = NSHostingView(rootView: strip)
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        let hour = Duration.seconds(3600).formatted(.units(allowed: [.hours], width: .abbreviated).locale(locale))
+        for title in ["執行中", "未記錄"] {
+            #expect(
+                layoutUntil(host) {
+                    accessibilityElement(in: host) {
+                        guard let value = $0.accessibilityValue?() as String? else { return false }
+                        return value.contains(title) && value.contains(hour)
+                    } != nil
+                })
+        }
+    }
+
+    @Test func stateStripNamesTheRowAndAnnouncesTheVisibleInterval() {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let end = start.addingTimeInterval(90)
+        let visible = start.addingTimeInterval(30)..<end
+        let row = StateStrip.Row(
+            name: "History", spans: [.init(start: start, end: end, state: .running)],
+            marks: [.init(date: start.addingTimeInterval(45), label: "Inspection")])
+        let strip = StateStrip(rows: [row], domain: visible.lowerBound...visible.upperBound)
+        let locale = Locale(identifier: "en_US")
+        let interval = visible.formatted(.interval.year().month().day().hour().minute().second().locale(locale))
+        let duration = Duration.seconds(60).formatted(.units(allowed: [.days, .hours, .minutes, .seconds]).locale(locale))
+        #expect(
+            chartContains(strip) {
+                $0.accessibilityLabel?() == "History\nRunning" && $0.accessibilityValueDescription?() == interval
+                    && $0.accessibilityHelp?() == "Running\n\(interval) (\(duration))"
+            })
+        #expect(chartContains(strip) { $0.accessibilityLabel?() == "History\nInspection" })
+    }
+
+    @Test func timelineLaneAnnouncesMarksAndDatesAcrossMidnight() {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let end = start.addingTimeInterval(2 * 86400)
+        let mark = start.addingTimeInterval(86401)
+        let locale = Locale(identifier: "en_US")
+        let clock = Date.FormatStyle(locale: locale, timeZone: .gmt).year().month().day().hour().minute()
+        for samples: [TimelineLane.Sample] in [[], [.init(date: start, value: 1)]] {
+            let lane = TimelineLane(
+                samples: samples, domain: start...end, scale: 0...1, marks: [.init(date: mark, tone: \.ok, label: Text(verbatim: "Inspection"))]
+            ) { _ in "1" }
+            let run = samples.isEmpty ? "Not running" : "Running \(clock.format(start)) to \(clock.format(end)), peak 1"
+            #expect(
+                chartContains(lane.environment(\.timeZone, .gmt)) {
+                    let value: String? = $0.accessibilityValue?()
+                    return value == "\(run)\nInspection\n\(clock.second().format(mark))"
+                })
+        }
+    }
+
+    @Test func brushScopeReleasesDeliveredSelections() throws {
+        let range = Date(timeIntervalSinceReferenceDate: 1)...Date(timeIntervalSinceReferenceDate: 2)
+        var selection: Binding<ClosedRange<Date>?>?
+        var dismiss: (() -> Void)?
+        var received: [ClosedRange<Date>] = []
+        let view = BrushProbe { selection = $0 }.chartBrushScope { range in
+            #expect(selection?.wrappedValue == range)
+            received.append(range)
+            if let dismiss {
+                dismiss()
+                #expect(selection?.wrappedValue == nil)
+            }
+        }
+        let host = NSHostingView(rootView: AnyView(view))
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        try #require(layoutUntil(host) { selection != nil })
+        let binding = try #require(selection)
+        for _ in 0..<2 {
+            binding.wrappedValue = range
+            #expect(binding.wrappedValue == nil)
+        }
+        dismiss = {
+            host.rootView = AnyView(EmptyView())
+            host._renderForTest(interval: 0)
+        }
+        binding.wrappedValue = range
+        #expect(binding.wrappedValue == nil && received == [range, range, range])
+    }
+
+    @Test(arguments: [Double.nan, .infinity, -.infinity, -1, 0, .greatestFiniteMagnitude])
+    func chartFormCapacityAnnouncesItsDrawnFraction(total: Double) throws {
+        let parts = ["A", "B"].map { CapacityPart(name: Text(verbatim: $0), slot: 7, value: .greatestFiniteMagnitude) }
+        for (hidden, percent) in [(Set<Int>(), "100%"), ([0], "50%")] {
+            let bar = CapacityBar(parts: parts, total: total).environment(\.chartHiddenSeries, hidden).frame(width: 101)
+            let image = try #require(ImageRenderer(content: bar).cgImage)
+            let pixels = NSBitmapImageRep(cgImage: image)
+            #expect(pixels.colorAt(x: 25, y: 3)?.alphaComponent ?? 0 > 0.95)
+            #expect((pixels.colorAt(x: 75, y: 3)?.alphaComponent ?? 0 > 0.95) == hidden.isEmpty)
+            #expect(
+                chartContains(bar) {
+                    let value: String? = $0.accessibilityValue?()
+                    return value == percent
+                })
+        }
+    }
+
+    @Test(arguments: [[], [0.0, 0], [.nan, -.infinity]] as [[Double]])
+    func chartFormEmptyWaffleHasAnAccessibleLabel(values: [Double]) {
+        let parts = values.map { CapacityPart(name: "Part", slot: 0, value: $0) }
+        let waffle = Waffle(parts: parts, total: 100) { $0.formatted() }
+        #expect(chartContains(waffle) { $0.accessibilityLabel?() == "No data" })
+    }
+
+    @Test func chartFormOverflowButtonCountsEventsUntilThePlotCanSeparateThem() {
+        let date = Date(timeIntervalSinceReferenceDate: 0)
+        let items = (0..<6).map {
+            DotTimeline<Int>.Item(date: date.addingTimeInterval(Double($0)), hue: .tone(\.ok), name: Text(verbatim: "Item \($0)"), id: $0)
+        }
+        let dots = DotTimeline(lanes: [.init(name: "Lane", items: items)], domain: date...date.addingTimeInterval(100)) { _ in }
+        #expect(chartContains(dots.frame(width: 164)) { $0.accessibilityLabel?() == "4 events" && $0.accessibilityRole?() == .button })
+        #expect(chartContains(dots.frame(width: 944)) { $0.accessibilityLabel?() == "Item 5" && $0.accessibilityRole?() == .button })
+    }
+
+    @Test func chartFormSwimlaneHelpUsesTheOriginalInterval() {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let end = start.addingTimeInterval(90)
+        let lane = SwimlaneTimeline.Lane(name: "History", slot: 0, spans: [(start, end)])
+        let swim = SwimlaneTimeline(lanes: [lane], domain: start.addingTimeInterval(40)...end)
+        let locale = Locale(identifier: "en_US")
+        let interval = (start..<end).formatted(.interval.year().month().day().hour().minute().second().locale(locale))
+        let duration = Duration.seconds(90).formatted(.units(allowed: [.days, .hours, .minutes, .seconds]).locale(locale))
+        #expect(chartContains(swim) { $0.accessibilityHelp?() == "History\n\(interval) (\(duration))" })
+    }
+
+    @Test func chartFormSubsecondSpanHelpIncludesItsDuration() {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let end = start.addingTimeInterval(0.125)
+        let span = SwimlaneTimeline.Lane(name: "Span", slot: 0, spans: [(start, end)])
+        let chart = SwimlaneTimeline(lanes: [span], domain: start...start.addingTimeInterval(100))
+        #expect(chartContains(chart) { $0.accessibilityHelp?()?.contains("125 ms") == true })
+    }
+
+    @Test(arguments: [false, true])
+    func chartFormHorizonSpeaksTheLatestAndPeakWithoutDependingOnHover(hovered: Bool) {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let domain = start...start.addingTimeInterval(30)
+        let values: [Double?] = [2, 8, -3, nil, 100]
+        let row = HorizonRows.Row(name: "Level", slot: 4, points: values.enumerated().map { (start.addingTimeInterval(Double($0.offset * 10)), $0.element) })
+        let chart = HorizonRows(rows: [row], domain: domain) { "\(Int($0)) units" }
+            .environment(\.chartHover, .constant(.init(date: hovered ? start : nil)))
+        #expect(
+            chartContains(chart) {
+                let value: String? = $0.accessibilityValue?()
+                return value == "Latest -3 units, peak 8 units" && (!hovered || $0.accessibilityHelp?() == "2 units")
+            })
+    }
+
+    @Test func horizonCaptionDescribesTheVisibleScaleWithTheCallerFormatter() {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let rows = [-55.6, 20].map { HorizonRows.Row(name: "Row", slot: 1, points: [(start, $0)]) }
+        let chart = HorizonRows(rows: rows, domain: start...start.addingTimeInterval(60)) { "\($0) MB" }
+        for (hidden, expected) in [(Set<Int>(), "Each band is 1/3 of 55.6 MB"), ([0], "Each band is 1/3 of 20.0 MB")] {
+            #expect(
+                chartContains(chart.environment(\.chartHiddenSeries, hidden)) {
+                    let value: String? = $0.accessibilityValue?()
+                    return value == expected
+                })
+        }
+    }
+
+    @Test(arguments: [(676_276_906.666667, "676,000,000"), (0.00123456, "0.00123"), (0, "0")])
+    func horizonCaptionRoundsTheDefaultScale(peak: Double, formatted: String) {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let row = HorizonRows.Row(name: "Row", slot: 0, points: [(start, peak)])
+        let chart = HorizonRows(rows: [row], domain: start...start.addingTimeInterval(60))
+        #expect(
+            chartContains(chart) {
+                let value: String? = $0.accessibilityValue?()
+                return value == "Each band is 1/3 of \(formatted)"
+            })
+    }
+
+    @Test func sparkbarSelectionUsesTheAccessibleBucketWithItsTimeAndSlotCounts() throws {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        var selected: Int?
+        let chart = Sparkbar(counts: [2, 7], slots: [[], [2, 0, 4]], domain: start...start.addingTimeInterval(120)) { selected = $0 }
+        let host = NSHostingView(rootView: chart.frame(width: 320).environment(\.locale, Locale(identifier: "en_US")).environment(\.accessibilityEnabled, true))
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        let interval = (start.addingTimeInterval(60)..<start.addingTimeInterval(120)).formatted(
+            .interval.year().month().day().hour().minute().second().locale(Locale(identifier: "en_US")))
+        let label = "\(interval)\nBucket 2: 7\nSlot 1: 2\nSlot 2: 0\nSlot 3: 4\nOther: 1"
+        try #require(layoutUntil(host) { accessibilityButton(label, in: host) != nil })
+        #expect(accessibilityButton(label, in: host)?.accessibilityPerformPress?() == true)
+        #expect(selected == 1)
+    }
+
+    @Test(arguments: [LayoutDirection.leftToRight, .rightToLeft])
+    func sparkbarClicksFollowTheDirectionOfTheTimeAxis(direction: LayoutDirection) throws {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        var selected: [Int] = []
+        let chart = Sparkbar(counts: [1, 2, 3], domain: start...start.addingTimeInterval(60), height: 120) { selected.append($0) }
+        let host = NSHostingView(rootView: chart.environment(\.layoutDirection, direction))
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.setContentSize(NSSize(width: 330, height: 120))
+        window.orderBack(nil)
+        window.displayIfNeeded()
+        for x in [30, 150, 290] {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = try #require(
+                    NSEvent.mouseEvent(
+                        with: type, location: CGPoint(x: x, y: 80), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
+                window.sendEvent(event)
+            }
+        }
+        #expect(selected == (direction == .leftToRight ? [0, 1, 2] : [2, 1, 0]))
+    }
+
+    @Test(arguments: [LayoutDirection.leftToRight, .rightToLeft])
+    func timePlotsCommitTheBrushOnRelease(direction: LayoutDirection) throws {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let domain = start...start.addingTimeInterval(100)
+        var buckets: [Int] = []
+        let charts: [(String, AnyView)] = [
+            ("Sparkbar", AnyView(Sparkbar(counts: [1, 2, 3], domain: domain, height: 120) { buckets.append($0) })),
+            ("SampleChart", AnyView(SampleChart(series: [], mode: .line, domain: domain, height: 120) { $0.formatted() })),
+            ("HorizonRows", AnyView(HorizonRows(rows: [.init(name: "A", slot: 0, points: [])], domain: domain))),
+            ("SwimlaneTimeline", AnyView(SwimlaneTimeline(lanes: [.init(name: "A", slot: 0, spans: [])], domain: domain))),
+            ("TimelineLane", AnyView(TimelineLane(samples: [], domain: domain, scale: 0...1) { $0.formatted() })),
+            (
+                "TimelineLaneGroup",
+                AnyView(
+                    TimelineLaneGroup {
+                        ForEach(0..<3) { _ in TimelineLane(samples: [], domain: domain, scale: 0...1) { $0.formatted() } }
+                    })
+            ),
+            ("DotTimeline", AnyView(DotTimeline<Int>(lanes: [.init(name: "A", items: [])], domain: domain) { _ in })),
+            ("StateStrip", AnyView(StateStrip(rows: [.init(name: "A", spans: [])], domain: domain)))
+        ]
+        for (name, chart) in charts {
+            var ranges: [ClosedRange<Date>] = []
+            let window = hostingWindow()
+            defer { window.close() }
+            let host = NSHostingView(
+                rootView: chart.chartBrushScope { ranges.append($0) }
+                    .theme { $0.palette.ink = .black }
+                    .background(.white)
+                    .frame(width: 330, height: 120, alignment: .top)
+                    .environment(\.layoutDirection, direction))
+            window.contentView = host
+            window.setContentSize(NSSize(width: 330, height: 120))
+            window.orderBack(nil)
+            window.displayIfNeeded()
+            func event(_ type: NSEvent.EventType, x: CGFloat) throws {
+                let event = try #require(
+                    NSEvent.mouseEvent(
+                        with: type, location: CGPoint(x: x, y: 110), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+                window.sendEvent(event)
+            }
+            try event(.leftMouseDown, x: 75)
+            try event(.leftMouseDragged, x: 92)
+            try event(.leftMouseDragged, x: 140)
+            if name == "HorizonRows" {
+                let visible = layoutUntil(host) {
+                    guard let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return false }
+                    host.cacheDisplay(in: host.bounds, to: image)
+                    let y = 10 * image.pixelsHigh / 120
+                    let inside = image.colorAt(x: 100 * image.pixelsWide / 330, y: y)?.usingColorSpace(.deviceRGB)
+                    let outside = image.colorAt(x: 150 * image.pixelsWide / 330, y: y)?.usingColorSpace(.deviceRGB)
+                    return (outside?.redComponent ?? 0) - (inside?.redComponent ?? 0) > 0.04
+                }
+                #expect(visible)
+            }
+            #expect(ranges.isEmpty)
+            try event(.leftMouseUp, x: 140)
+            let range = try #require(ranges.first, Comment(rawValue: name))
+            #expect(ranges.count == 1 && buckets.isEmpty)
+            #expect((range.upperBound < start.addingTimeInterval(55)) == (direction == .leftToRight))
+            if name == "Sparkbar" {
+                try event(.leftMouseDown, x: 75)
+                try event(.leftMouseUp, x: 75)
+                #expect(buckets == [direction == .leftToRight ? 0 : 2])
+                #expect(ranges.count == 1)
+                buckets.removeAll()
+                try event(.leftMouseDown, x: 75)
+                try event(.leftMouseDragged, x: 110)
+                let escape = try #require(
+                    NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+                NSApplication.shared.sendEvent(escape)
+                try event(.leftMouseDragged, x: 140)
+                try event(.leftMouseUp, x: 140)
+                #expect(ranges.count == 1 && buckets.isEmpty)
+            }
+        }
+    }
+
+    @Test func customRangeCanBeCancelledAppliedAndResetToTheLastPreset() throws {
+        let model = RangeModel()
+        let control = TimeRangeControl(presets: [(1, "Day"), (2, "Week")], selection: Bindable(model).selection)
+            .environment(\.accessibilityEnabled, true)
+
+        let host = NSHostingView(rootView: control)
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        func press(_ label: String, in view: NSView) throws {
+            try #require(layoutUntil(view) { accessibilityButton(label, in: view) != nil }, "Expected \(label)")
+            #expect(accessibilityButton(label, in: view)?.accessibilityPerformPress?() == true)
+        }
+        func openEditor() throws -> NSWindow {
+            try press("Custom", in: host)
+            return try #require(window.childWindows?.last { !$0.ignoresMouseEvents })
+        }
+        func key(_ characters: String, code: UInt16, in panel: NSWindow) throws {
+            let event = try #require(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: panel.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
+                    keyCode: code))
+            #expect(panel.performKeyEquivalent(with: event))
+        }
+        try key("\u{1b}", code: 53, in: openEditor())
+        #expect(model.selection == .preset(2))
+        let editor = try openEditor()
+        let content = try #require(editor.contentView)
+        func fields(_ view: NSView) -> [NSDatePicker] {
+            if let field = view as? NSDatePicker { return [field] }
+            return view.subviews.flatMap { fields($0) }
+        }
+        let pickers = fields(content).sorted { $0.dateValue < $1.dateValue }
+        #expect(pickers.count == 2)
+        let earlier = try #require(pickers.first)
+        let customStart = Date(timeIntervalSinceReferenceDate: 5000)
+        earlier.dateValue = customStart
+        earlier.sendAction(earlier.action, to: earlier.target)
+        try key("\r", code: 36, in: editor)
+        guard case .custom(let start, let end) = model.selection else {
+            Issue.record("Expected the editor to apply a custom range")
+            return
+        }
+        #expect(start == customStart && end <= .now)
+        try press("Reset", in: host)
+        #expect(model.selection == .preset(2))
+    }
+
+    @Test func chartFormCapacityMarksUpdateImmediatelyInsideAnAnimatedParent() throws {
+        func chart(_ used: Double) -> some View {
+            CapacityBar(parts: [.init(name: "Used", slot: 0, value: used)], total: 100)
+                .theme { $0.palette.kinds = [.red] }
+                .frame(width: 100, height: 6)
+                .animation(.linear(duration: 60), value: used)
+        }
+        let host = NSHostingView(rootView: chart(10))
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.setContentSize(NSSize(width: 100, height: 6))
+        window.orderBack(nil)
+        func filled() -> Bool {
+            let bounds = host.bounds
+            guard let bitmap = host.bitmapImageRepForCachingDisplay(in: bounds) else { return false }
+            host.cacheDisplay(in: bounds, to: bitmap)
+            guard let pixel = bitmap.colorAt(x: bitmap.pixelsWide * 3 / 4, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.deviceRGB) else { return false }
+            return pixel.redComponent > pixel.greenComponent + 0.5
+        }
+        host.layoutSubtreeIfNeeded()
+        #expect(!filled())
+        host.rootView = chart(100)
+        #expect(layoutUntil(host, condition: filled))
+    }
+
+    private func chartContains(_ chart: some View, matching matches: (AnyObject) -> Bool) -> Bool {
+        let host = NSHostingView(rootView: chart.frame(width: 344).environment(\.locale, Locale(identifier: "en_US")).environment(\.accessibilityEnabled, true))
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        return layoutUntil(host) { accessibilityElement(in: host, matching: matches) != nil }
+    }
+
     @Test(arguments: ["no-store", "max-age=0"])
     func avatarsReloadWhenHTTPRequiresIt(cacheControl: String) async throws {
         let url = try #require(URL(string: "https://example.test/\(UUID())"))
@@ -146,6 +827,154 @@ struct ReviewRegressionTests {
         }
         #expect(answers == 1)
         #expect(!presented)
+    }
+
+    @Test func twoRowChartsShareTheMomentUntilItsOwnerLeaves() throws {
+        let first = UUID()
+        let second = UUID()
+        let previous = Date(timeIntervalSinceReferenceDate: 0)
+        let latest = previous.addingTimeInterval(100)
+        var pointers: [UUID: Binding<ChartHover>] = [:]
+        func charts(_ ids: [UUID]) -> some View {
+            VStack {
+                ForEach(ids, id: \.self) { id in
+                    TimeChartRows(
+                        rows: [(name: Text("Row"), value: nil as Text?)], name: \.name, value: \.value, domain: previous...latest,
+                        marks: { _, _, hover in
+                            let _ = pointers[id] = hover
+                            Color.clear
+                        }, source: id)
+                }
+            }.chartHoverScope()
+        }
+        let window = hostingWindow()
+        defer { window.close() }
+        let host = NSHostingView(rootView: charts([first, second]))
+        window.contentView = host
+        window.ignoresMouseEvents = true
+        try #require(layoutUntil(host) { pointers.count == 2 })
+        let a = try #require(pointers[first])
+        let b = try #require(pointers[second])
+        a.updateMoment(previous, from: first)
+        #expect(b.wrappedValue == ChartHover(date: previous, source: first))
+        b.updateMoment(latest, from: second)
+        a.updateMoment(nil, from: first)
+        #expect(a.wrappedValue == ChartHover(date: latest, source: second))
+        host.rootView = charts([second])
+        host.layoutSubtreeIfNeeded()
+        #expect(b.wrappedValue == ChartHover(date: latest, source: second))
+        b.updateMoment(nil, from: second)
+        #expect(a.wrappedValue == ChartHover())
+        b.updateMoment(latest, from: second)
+        host.rootView = charts([])
+        #expect(layoutUntil(host) { b.wrappedValue == ChartHover() })
+    }
+
+    @Test(arguments: [0.0, 0.25]) func onlyTheSelectedTabPublishesPreferencesAndKeepsItsStateOnReturn(fade: Double) throws {
+        let state = ConfirmationTabs()
+        let crossing = Date(timeIntervalSinceReferenceDate: 123)
+        var forecast: Date?
+        var commands = false
+        var lifetimes: [UUID] = []
+        let page = TabbedPage(tabs: [(0, Text("First")), (1, Text("Second"))], selection: Bindable(state).selection) { tab in
+            TabLifetimeProbe()
+                .preference(key: ChartForecastCrossing.self, value: tab == 0 ? crossing : nil)
+                .preference(key: PageCommandsKey.self, value: tab == 0 ? PageCommands(view: AnyView(Text("Command"))) : nil)
+        }
+        .overlayPreferenceValue(ChartForecastCrossing.self) { value in
+            let _ = forecast = value
+            Color.clear
+        }
+        .overlayPreferenceValue(PageCommandsKey.self) { value in
+            let _ = commands = value != nil
+            Color.clear
+        }
+        .overlayPreferenceValue(TabLifetimes.self) { value in
+            let _ = lifetimes = value
+            Color.clear
+        }
+        let host = NSHostingView(rootView: page.theme { $0.motion.fast = fade })
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        try #require(layoutUntil(host) { forecast == crossing && commands && lifetimes.count == 1 })
+        let first = lifetimes
+        state.selection = 1
+        try #require(layoutUntil(host) { forecast == nil && !commands && lifetimes.count == 1 && lifetimes != first })
+        let second = lifetimes
+        state.selection = 0
+        #expect(layoutUntil(host) { forecast == crossing && commands && lifetimes == first })
+        state.selection = 1
+        #expect(layoutUntil(host) { forecast == nil && !commands && lifetimes == second })
+    }
+
+    @Test(arguments: [LayoutDirection.leftToRight, .rightToLeft], [false, true])
+    func donutCenterTracksTheSectorAndLedger(direction: LayoutDirection, customCenter: Bool) throws {
+        let parts = [
+            CapacityPart(name: "North", slot: 0, value: 4), CapacityPart(name: "South", slot: 1, value: 2),
+            CapacityPart(name: "Zero", slot: 1, value: 0)
+        ]
+        let idle = customCenter ? "Summary, Total" : "8, Total"
+        let data = DonutData(parts: parts, total: 8)
+        let ring = CGRect(x: 0, y: 0, width: 220, height: 220)
+        let ledger = CGRect(x: 236, y: 74, width: 244, height: 72)
+        let pointer = ChartPointerLocation()
+        let chart = DonutChart(parts: parts, total: 8, format: { $0.formatted() }, center: customCenter ? Text("Summary") : nil)
+            .frame(width: 480, height: 220)
+            .environment(pointer)
+            .environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\.layoutDirection, direction)
+            .environment(\.accessibilityEnabled, true)
+        let host = NSHostingView(rootView: chart)
+        let window = try hoverWindow(hosting: host, size: CGSize(width: 480, height: 220))
+        defer { window.close() }
+        let center = window.convertPoint(toScreen: CGPoint(x: direction == .leftToRight ? 110 : 370, y: 110))
+        let readings: [(CGFloat, CGFloat, Int?, String)] = [
+            (110, 110, nil, idle), (200, 110, 0, "North, 4, 50%"), (50, 185, 1, "South, 2, 25%"), (110, 200, nil, idle),
+            (325, 134, 2, "Zero, 0, 0%"), (45, 45, nil, idle)
+        ]
+        for (leading, y, part, reading) in readings {
+            #expect(data.part(at: CGPoint(x: leading, y: y), plot: ring, ledger: ledger) == part)
+            pointer.point = CGPoint(x: direction == .leftToRight ? leading : 480 - leading, y: y)
+            #expect(
+                layoutUntil(host) {
+                    accessibilityElement(in: host) { element in
+                        let value: String? = element.accessibilityValue?()
+                        return value == reading && element.accessibilityFrame?().contains(center) == true
+                    } != nil
+                }, Comment(rawValue: reading))
+        }
+    }
+
+    @Test(arguments: [false, true], [SampleChart.Mode.stacked, .mirroredStacked(below: [0])])
+    func standaloneLegendTogglesTheSeriesSeenByItsSibling(table: Bool, mode: SampleChart.Mode) throws {
+        let selection = LegendSelection()
+        var reported: Set<Int>?
+        let chart = SampleChart(series: ["North", "South"].map { ChartSeries(name: Text(verbatim: $0), slot: 1, points: []) }, mode: mode) { $0.formatted() }
+        let host = NSHostingView(
+            rootView: VStack {
+                if table {
+                    chart.legendTable(columns: ["Peak", "Latest"]) { [Text($0 + 10, format: .number), Text($0 + 20, format: .number)] }
+                } else {
+                    chart.legend
+                }
+                HiddenSeriesProbe { reported = $0 }
+            }.chartLegendSelection(Bindable(selection).hidden).environment(\.accessibilityEnabled, true))
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        func northButton() -> AnyObject? {
+            accessibilityElement(in: host) {
+                $0.accessibilityRole?() == .button && ($0.accessibilityLabel?() as String?)?.contains("North") == true
+            }
+        }
+        try #require(layoutUntil(host) { reported == [] && northButton() != nil })
+        #expect(northButton()?.accessibilityPerformPress?() == true)
+        #expect(layoutUntil(host) { reported == [0] && selection.hidden == [0] })
+        #expect(northButton()?.accessibilityPerformPress?() == true)
+        #expect(layoutUntil(host) { reported == [] && selection.hidden.isEmpty })
     }
 
     @Test(arguments: [false, true])
@@ -593,6 +1422,28 @@ struct ReviewRegressionTests {
     }
 }
 
+@Observable private final class LegendSelection { var hidden: Set<Int> = [] }
+
+private struct HiddenSeriesProbe: View {
+    @Environment(\.chartHiddenSeries) var hidden
+    let report: (Set<Int>) -> Void
+
+    var body: some View {
+        Color.clear.onChange(of: hidden, initial: true) { _, value in report(value) }
+    }
+}
+
+private struct TabLifetimes: PreferenceKey {
+    static var defaultValue: [UUID] { [] }
+    static func reduce(value: inout [UUID], nextValue: () -> [UUID]) { value += nextValue() }
+}
+
+private struct TabLifetimeProbe: View {
+    @State private var lifetime = UUID()
+
+    var body: some View { Color.clear.preference(key: TabLifetimes.self, value: [lifetime]) }
+}
+
 private struct EnabledAccessory: View {
     @Environment(\.isEnabled) var enabled
     let changed: (Bool) -> Void
@@ -649,4 +1500,13 @@ private final class AvatarResponse: URLProtocol, @unchecked Sendable {
     }
 
     override func stopLoading() {}
+}
+
+@Observable private final class RangeModel { var selection = TimeRangeSelection<Int>.preset(2) }
+
+private struct BrushProbe: View {
+    @Environment(\.chartBrush) private var brush
+    let report: (Binding<ClosedRange<Date>?>?) -> Void
+
+    var body: some View { Color.clear.onAppear { report(brush) } }
 }

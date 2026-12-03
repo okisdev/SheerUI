@@ -69,8 +69,8 @@ public struct TabStrip<ID: Hashable, Leading: View>: View {
                         }
                         .frame(minWidth: geometry.size.width, minHeight: geometry.size.height, alignment: .leading)
                         .background { WindowDragArea() }
-                        .animation(theme.motion.easeOut(theme.motion.fold, reduceMotion: reduceMotion), value: items.map(\.id))
-                        .animation(theme.motion.easeOut(theme.motion.fold, reduceMotion: reduceMotion), value: selection)
+                        .animation(theme.motion.tabSlide(reduceMotion: reduceMotion), value: items.map(\.id))
+                        .animation(theme.motion.tabSlide(reduceMotion: reduceMotion), value: selection)
                     }
                     .scrollIndicators(.hidden)
                     .scrollBounceBehavior(.basedOnSize, axes: .horizontal)

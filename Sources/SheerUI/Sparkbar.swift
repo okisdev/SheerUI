@@ -1,0 +1,228 @@
+import SwiftUI
+
+public struct Sparkbar: View {
+    private let buckets: [SparkbarBucket]
+    private let peak: Double
+    private let domain: ClosedRange<Date>?
+    private let height: CGFloat?
+    private let onSelect: ((Int) -> Void)?
+    @Environment(\.theme) private var theme
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.pixelLength) private var pixel
+    @Environment(\.locale) private var locale
+    @Environment(\.chartPlotHeight) private var plotHeight
+
+    /// Each inner array holds one bucket's counts in palette slot order. Any unassigned count uses the neutral color.
+    public init(counts: [Int], slots: [[Int]]? = nil) {
+        self.init(counts: counts, slots: slots, domain: nil)
+    }
+
+    /// The domain is divided into equal time buckets. Selection reports the zero-based index in counts.
+    public init(counts: [Int], slots: [[Int]]? = nil, domain: ClosedRange<Date>?, height: CGFloat? = nil, onSelect: ((Int) -> Void)? = nil) {
+        buckets = counts.enumerated().map { index, count in
+            SparkbarBucket(count: count, slots: slots.map { index < $0.count ? $0[index] : [] })
+        }
+        peak = Double(max(1, counts.max() ?? 0))
+        self.domain = domain
+        self.height = height
+        self.onSelect = onSelect
+    }
+
+    public var body: some View {
+        Group {
+            if let domain {
+                chart(domain)
+                    .frame(height: max(0, plotHeight ?? height ?? theme.density.chartHeight))
+            } else {
+                HStack(alignment: .bottom, spacing: 2) {
+                    ForEach(buckets.indices, id: \.self) { index in
+                        bar(index, height: 24)
+                            .frame(minWidth: 0, idealWidth: 4, maxWidth: 6)
+                    }
+                }
+                .frame(height: 24)
+                .overlay { tracking(gap: 2) }
+            }
+        }
+        .transaction { $0.animation = nil }
+    }
+
+    private func chart(_ domain: ClosedRange<Date>) -> some View {
+        let ticks = ChartAxes.valueTicks(in: 0...peak).filter { $0.rounded() == $0 }.suffix(2)
+        return Grid(horizontalSpacing: 4, verticalSpacing: 0) {
+            GridRow {
+                GeometryReader { geometry in
+                    let size = geometry.size
+                    let width = size.width / CGFloat(max(1, buckets.count))
+                    let inset = min(1, max(0, width - pixel) / 2)
+                    ZStack(alignment: .topLeading) {
+                        ForEach(ticks, id: \.self) { tick in
+                            Rectangle().fill(theme.palette.ink.opacity(0.12))
+                                .frame(height: pixel)
+                                .offset(y: max(0, min(size.height - pixel, size.height * (1 - tick / peak))))
+                        }
+                        HStack(spacing: 0) {
+                            ForEach(buckets.indices, id: \.self) { index in
+                                bar(index, height: size.height)
+                                    .padding(.leading, index == 0 ? 0 : inset)
+                                    .padding(.trailing, index == buckets.count - 1 ? 0 : inset)
+                                    .frame(width: width)
+                            }
+                        }
+                    }
+                    .frame(width: size.width, height: size.height)
+                    .overlay { tracking(gap: 0) }
+                }
+
+                ZStack {
+                    ForEach(ticks, id: \.self) { tickLabel($0) }
+                }
+                .hidden()
+                .frame(maxHeight: .infinity)
+                .overlay {
+                    GeometryReader { geometry in
+                        let height = geometry.size.height
+                        ForEach(ticks, id: \.self) { tick in
+                            tickLabel(tick)
+                                .fixedSize()
+                                .frame(width: geometry.size.width, alignment: .trailing)
+                                .visualEffect { label, proxy in
+                                    let y = height * (1 - tick / peak)
+                                    return label.offset(y: max(0, min(y - proxy.size.height / 2, height - proxy.size.height)))
+                                }
+                        }
+                    }
+                }
+            }
+            GridRow {
+                RowTimeAxis(domain: domain)
+                Color.clear.frame(width: 0, height: 0)
+            }
+        }
+        .textRole(.rowMeta)
+        .monospacedDigit()
+        .foregroundStyle(theme.palette.secondaryInk)
+    }
+
+    private func tickLabel(_ tick: Double) -> Text {
+        Text(verbatim: ChartAxes.valueLabel(tick) { $0.formatted(.number.locale(locale)) })
+    }
+
+    private func bar(_ index: Int, height: CGFloat) -> some View {
+        let bucket = buckets[index]
+        let barHeight = max(1, height * (Double(bucket.count) / peak))
+        return VStack(spacing: 0) {
+            if bucket.count == 0 {
+                Rectangle().fill(ChartPalette.other).frame(height: 1)
+            } else {
+                ForEach(bucket.segments.reversed(), id: \.slot) { segment in
+                    Rectangle()
+                        .fill(segment.slot.map(ChartPalette.color) ?? ChartPalette.other)
+                        .frame(height: barHeight * (CGFloat(segment.count) / CGFloat(bucket.count)))
+                }
+            }
+        }
+        .clipShape(.rect(topLeadingRadius: 1, topTrailingRadius: 1))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .accessibilityRepresentation {
+            if let onSelect {
+                Button {
+                    onSelect(index)
+                } label: {
+                    details(index)
+                }
+            } else {
+                details(index)
+            }
+        }
+    }
+
+    private func tracking(gap: CGFloat) -> some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let scale = domain.map { RowTimeScale(domain: $0, width: width) }
+            Color.clear
+                .modifier(
+                    ChartPlotHover(moment: scale.map { scale in { buckets.isEmpty ? nil : scale.date(at: $0.x) } }) { point, date, size in
+                        if let scale, let date, scale.domain.contains(date) {
+                            Rectangle().fill(theme.palette.secondaryInk)
+                                .frame(width: pixel, height: size.height)
+                                .position(x: scale.x(date), y: size.height / 2)
+                        }
+                        if let point, let index = SparkbarBucket.index(at: point.x, width: width, count: buckets.count, gap: gap) {
+                            ChartTooltip(point: point) { details(index) }
+                        }
+                    }
+                )
+                .simultaneousGesture(
+                    SpatialTapGesture().onEnded { tap in
+                        let x = direction == .rightToLeft ? width - tap.location.x : tap.location.x
+                        if let index = SparkbarBucket.index(at: x, width: width, count: buckets.count, gap: gap) { onSelect?(index) }
+                    }, isEnabled: onSelect != nil
+                )
+                .modifier(ChartPlotBrush(scale: scale))
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func details(_ index: Int) -> Text {
+        let bucket = buckets[index]
+        var label = Text("Bucket \(index + 1): \(bucket.count)", bundle: .module)
+        if let domain {
+            let scale = RowTimeScale(domain: domain, width: CGFloat(buckets.count))
+            let start = scale.date(at: CGFloat(index))
+            let end = scale.date(at: CGFloat(index + 1))
+            let interval: Text
+            if end.timeIntervalSince(start) < 1 {
+                let stamp = Date.FormatStyle.dateTime.month().day().hour().minute().second().secondFraction(.fractional(9))
+                interval = Text([start, end], format: .list(memberStyle: stamp, type: .and))
+            } else {
+                interval = Text(start..<end, format: .interval.year().month().day().hour().minute().second())
+            }
+            label = Text("\(interval)\n\(label)", bundle: .module)
+        }
+        var segments = bucket.segments[...]
+        for slot in 0..<bucket.slotCount {
+            let count = segments.first?.slot == slot ? segments.removeFirst().count : 0
+            let line = Text("Slot \(slot + 1): \(count)", bundle: .module)
+            label = Text("\(label)\n\(line)", bundle: .module)
+        }
+        if let other = segments.first {
+            let line = Text("Other: \(other.count)", bundle: .module)
+            label = Text("\(label)\n\(line)", bundle: .module)
+        }
+        return label
+    }
+}
+
+struct SparkbarBucket {
+    let count: Int
+    let slotCount: Int
+    let segments: [(slot: Int?, count: Int)]
+
+    static func index(at x: CGFloat, width: CGFloat, count: Int, gap: CGFloat) -> Int? {
+        guard count > 0, width > 0, (0...width).contains(x) else { return nil }
+        return min(count - 1, Int((x + gap / 2) / (width + gap) * CGFloat(count)))
+    }
+
+    init(count: Int, slots: [Int]?) {
+        slotCount = slots?.count ?? 1
+        self.count = max(0, count)
+        guard let slots else {
+            segments = count > 0 ? [(0, count)] : []
+            return
+        }
+        var remaining = self.count
+        var stack: [(Int?, Int)] = []
+        for (slot, value) in slots.enumerated() {
+            if remaining == 0 { break }
+            let amount = min(remaining, max(0, value))
+            if amount > 0 {
+                stack.append((slot, amount))
+                remaining -= amount
+            }
+        }
+        if remaining > 0 { stack.append((nil, remaining)) }
+        segments = stack
+    }
+}

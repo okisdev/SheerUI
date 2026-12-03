@@ -38,7 +38,27 @@ extension Theme {
         public var live = Color.blue
         public var done = Color.purple
         /// The categorical hues for things the person tells apart by color, such as labels, accounts or chart series.
-        public var kinds: [Color] = [.blue, .orange, .green, .purple, .pink, .teal, .indigo, .brown]
+        public var kinds = categorical
+        public var sequentialBlue = blues
+
+        private static let categorical = [
+            adaptive(0x2a78d6, 0x3987e5), adaptive(0xeb6834, 0xd95926), adaptive(0x1baf7a, 0x199e70), adaptive(0xeda100, 0xc98500),
+            adaptive(0xe87ba4, 0xd55181), adaptive(0x008300, 0x008300), adaptive(0x4a3aa7, 0x9085e9), adaptive(0xe34948, 0xe66767)
+        ]
+        private static let blues = [
+            adaptive(0x86b6ef, 0x6da7ec), adaptive(0x67a1e7, 0x5797e5), adaptive(0x498ddf, 0x4088dd), adaptive(0x2a78d6, 0x2a78d6),
+            adaptive(0x256fc8, 0x246ac0), adaptive(0x2165b9, 0x1e5dab), adaptive(0x1c5cab, 0x184f95)
+        ]
+
+        private static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
+            Color(
+                nsColor: NSColor(name: nil) { appearance in
+                    let rgb = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+                    return NSColor(
+                        srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                        blue: CGFloat(rgb & 255) / 255, alpha: 1)
+                })
+        }
 
         public init() {}
 
@@ -135,14 +155,22 @@ extension Theme {
     public struct Motion: Sendable, Equatable {
         public var hover: Double = 0.12
         public var press: Double = 0.08
+        public var fast: Double = 0.15
         public var fold: Double = 0.2
         public var sheet: Double = 0.25
 
         public init() {}
 
-        /// An ease out of `duration`, or none under Reduce Motion.
+        public func fast(reduceMotion: Bool) -> Animation? { easeOut(fast, reduceMotion: reduceMotion) }
+
+        public func fold(reduceMotion: Bool) -> Animation? { easeOut(fold, reduceMotion: reduceMotion) }
+
+        public func sheet(reduceMotion: Bool) -> Animation? { easeOut(sheet, reduceMotion: reduceMotion) }
+
+        /// An ease out lasting up to 0.3 seconds. Reduce Motion disables the animation.
         public func easeOut(_ duration: Double, reduceMotion: Bool) -> Animation? {
-            reduceMotion ? nil : .easeOut(duration: duration)
+            guard !reduceMotion, duration > 0 else { return nil }
+            return .easeOut(duration: min(duration, 0.3))
         }
     }
 }

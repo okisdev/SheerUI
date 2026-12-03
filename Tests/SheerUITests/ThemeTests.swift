@@ -22,6 +22,20 @@ struct ThemeTests {
         #expect(palette.kind(0) == palette.ink)
     }
 
+    @Test func motionTokensRespectReduceMotionAndCustomDurations() {
+        var motion = Theme.Motion()
+        #expect([motion.fast, motion.fold, motion.sheet] == [0.15, 0.2, 0.25])
+        motion.fast = 0.4
+        motion.fold = 0.65
+        motion.sheet = 0.7
+        for (duration, token) in [
+            (motion.fast, motion.fast(reduceMotion:)), (motion.fold, motion.fold(reduceMotion:)), (motion.sheet, motion.sheet(reduceMotion:))
+        ] {
+            #expect(token(false) == .easeOut(duration: min(duration, 0.3)))
+            #expect(token(true) == nil)
+        }
+    }
+
     @Test func typeScaleResolvesSystemAndCustomFamilies() {
         var scale = Theme.TypeScale()
         let role = Theme.TypeScale.Role(size: 19, weight: .bold, relativeTo: .headline)
@@ -56,6 +70,8 @@ struct ThemeTests {
         #expect(try center(row.theme(theme)) == center(Color.green))
         #expect(try center(button.buttonStyle(.capsule).theme(theme)) == center(Color.red))
         #expect(try center(Rectangle().fill(ChartPalette.color(-1)).theme(theme)) == center(Color.purple))
+        theme.palette.ink = .purple
+        #expect(try center(Rectangle().fill(ChartPalette.other).theme(theme)) == center(Color.purple.opacity(0.3)))
         let prominent = button.buttonStyle(.prominentCapsule).tint(.pink)
         #expect(try center(prominent.theme(theme)) == center(Color.pink))
         theme.palette.accent = .purple

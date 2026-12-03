@@ -9,6 +9,7 @@ A public, product agnostic component library; README.md is the catalog for peopl
 
 ## Rules
 
+- Hosted tests assert geometry in points and never depend on the real pointer, window focus, or display scale.
 - Never name a product, its paths, or its data in this repository, because the library is public and serves every product alike.
 - A title a caller passes is a `Text`, with a `LocalizedStringKey` overload, because a `LocalizedStringKey` alone resolves in the main bundle and a caller with its own bundle could not localize it.
 - A word SheerUI draws itself is `String(localized:bundle: .module)` or `Text(_:bundle: .module)` and has every language of `Sources/SheerUI/Resources/Localizable.xcstrings`, because a plain literal resolves in the app's bundle and shows English.

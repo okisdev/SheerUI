@@ -19,12 +19,20 @@ public struct TabbedPage<Tab: Hashable, Content: View>: View {
         self.init(tabs: tabs.map { ($0.value, Text($0.title)) }, selection: selection, content: content)
     }
 
+    static func mountedTabs(in tabs: [(value: Tab, title: Text)], selection: Tab, visited: Set<Tab>) -> [(value: Tab, title: Text)] {
+        tabs.filter { $0.value == selection || visited.contains($0.value) }
+    }
+
     public var body: some View {
+        let mounted = Self.mountedTabs(in: tabs, selection: selection, visited: visited)
+        let fade = theme.motion.fast(reduceMotion: reduceMotion)
         ZStack(alignment: .topLeading) {
-            ForEach(tabs, id: \.value) { tab in
+            ForEach(mounted, id: \.value) { tab in
                 let chosen = tab.value == selection
-                if chosen || visited.contains(tab.value) {
-                    content(tab.value)
+                Group(
+                    subviews:
+                        content(tab.value)
+                        .disabled(!chosen)
                         .environment(\.pageTitle, tab.title)
                         .environment(
                             \.pageAccessory,
@@ -37,18 +45,15 @@ public struct TabbedPage<Tab: Hashable, Content: View>: View {
                         .backgroundPreferenceValue(PageShowsDetail.self) { opened in
                             Color.clear.preference(key: TabBarPlacement.self, value: TabBarPlacement(opened: opened))
                         }
-                        .transformPreference(TabBarPlacement.self) { if !chosen { $0 = .defaultValue } }
-                        .transformPreference(PageShowsDetail.self) { if !chosen { $0 = false } }
-                        .transformPreference(ConfirmCardShown.self) { if !chosen { $0 = false } }
-                        .transformPreference(TabAccessoryKey.self) { if !chosen { $0 = nil } }
-                        .opacity(chosen ? 1 : 0)
-                        .disabled(!chosen)
-                        .allowsHitTesting(chosen)
-                        .accessibilityHidden(!chosen)
-                        .zIndex(chosen ? 1 : 0)
+                ) { page in
+                    if chosen { page.transition(.opacity) }
                 }
+                .allowsHitTesting(chosen)
+                .accessibilityHidden(!chosen)
+                .zIndex(chosen ? 1 : 0)
             }
         }
+        .animation(fade, value: selection)
         .backgroundPreferenceValue(ConfirmCardShown.self) { shown in
             Color.clear.preference(key: TabBarPlacement.self, value: TabBarPlacement(disabled: shown))
         }
@@ -60,15 +65,13 @@ public struct TabbedPage<Tab: Hashable, Content: View>: View {
                         .disabled(placement.disabled)
                         .padding(.leading, theme.density.length(Metrics.pageInset))
                         .padding(.top, center - theme.density.length(Metrics.control) / 2)
-                        .transition(DrillPush(offset: motion.tabOffset, fade: motion.fade))
+                        .transition(DrillPush(offset: motion.tabOffset, fade: fade))
                 }
             }
-            .animation(motion.fade, value: placement.opened)
+            .animation(fade, value: placement.opened)
         }
         .transformPreference(TabBarPlacement.self) { $0 = .defaultValue }
-        .animation(theme.motion.easeOut(theme.motion.fold * 0.8, reduceMotion: reduceMotion), value: selection)
-        .onAppear { visited.insert(selection) }
-        .onChange(of: selection) { _, tab in visited.insert(tab) }
+        .onChange(of: mounted.map(\.value), initial: true) { _, ids in visited = Set(ids) }
     }
 }
 
