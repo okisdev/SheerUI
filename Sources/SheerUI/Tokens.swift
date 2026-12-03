@@ -26,7 +26,7 @@ public enum Metrics {
     static let batteryWidth: CGFloat = 24
     static let batteryHeight: CGFloat = 12
     static let menuColumnWidth: CGFloat = 64
-    static let menuPanelWidth: CGFloat = 300
+    public static let menuPanelWidth: CGFloat = 300
     static let menuTableRowHeight: CGFloat = 22
     static let smallGlyph: CGFloat = 9
     static let disclosureGlyph: CGFloat = 10

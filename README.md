@@ -29,11 +29,12 @@ Then depend on the `SheerUI` product. SheerUI requires macOS 15 or later. An app
 | Controls | `CircleButtonStyle`, `CapsuleButtonStyle`, `CapsuleTabs` with optional counts, `CapsuleSearchField`, `ActionCapsule`, `DestructiveButton` |
 | Identity and facts | `Avatar`, `AvatarStack`, `Tag` |
 | Page summaries and commands | `FlowSummary`, `ActionBar`, `ActionBarButton`, `KeyHint`, `KeyCaps` |
-| Menus and pop ups | `PopUpMenu`, `PopUpPanel`, `MenuItem`, `MenuNote` for a wrapping caption, `MenuDivider`, `CircleMenu`, `MenuCapsule`, `MenuPicker`, `MonthCalendar` |
+| Menus and pop ups | `PopUpMenu`, `PopUpPanel`, `MenuItem`, `MenuNote` for a wrapping caption, `MenuDivider`, `CircleMenu`, `MenuCapsule`, `MenuPicker`, `MonthCalendar`, `popUpPlacement(edge:alignment:)` |
 | Questions | `ConfirmCard`, `.confirmCard(isPresented:title:message:actions:)` |
 | Forms and sheets | `CardsFormStyle` (`.formStyle(.cards)`), `FormSheet`, `FieldRow`, `CodeField`, `CodeFieldRow`, `InfoRow`, `KeyValueTable`, `SettingsNotice`, `SettingsSliderRow`, `ViewerSheet`, `FloatingPanel` |
 | States | `EmptyState`, `LoadingState`, `PlaceholderRows`, `FormPlaceholder`, `DotMatrix`, `StepRow`, `ProgressLine`, `Toasts`, `Clipboard` |
-| Data | `SampleChart`, `ChartSeries`, `ChartPalette`, `Figures`, `Figure`, `Meter`, `ShareBar`, `CapacityBar`, `CapacityLegend` |
+| Charts | `ChartFrame`, `SampleChart`, `ChartSeries`, `ChartPalette`, `ChartReference`, `ChartMarker`, `chartHoverScope()`, `chartBrushScope(onSelect:)`, `TimeRangeControl`, `TimeAxis`, `TimelineLane`, `TimelineLaneGroup`, `StateStrip`, `SwimlaneTimeline`, `DotTimeline`, `HorizonRows`, `Sparkbar`, `WeekHeatmap`, `ActivityCalendar`, `Raincloud`, `Scatter`, `DivergingBars` |
+| Data | `Figures`, `Figure`, `Meter`, `ShareBar`, `RankedBars`, `CapacityBar`, `CapacityLegend`, `Waffle`, `DonutChart` |
 | Menu bar | `MenuBarLabel`, `MenuBarStack`, `MenuBarLevel`, `MenuBarBattery`, `MenuBarPanel`, `MenuBarSection`, `MenuBarHeadline`, `MenuBarReadings`, `MenuBarRow`, `MenuBarTable`, `MenuBarColumns`, `MenuBarFootnote`, `MenuBarCommands` |
 | Content | `FileBrowser`, `LogView`, `Artwork`, `ArtworkView` |
 
