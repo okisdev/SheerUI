@@ -24,30 +24,36 @@ struct SampleChartAccessibility: AXChartDescriptorRepresentable {
     let environment: EnvironmentValues
 
     private var data: SampleChartData { readings.data }
-    var label: Text { Text("Chart", bundle: .module) }
+    private var title: LocalizedStringResource { LocalizedStringResource("Chart", locale: environment.locale, bundle: .module) }
+    var label: Text { Text(title) }
     var value: Text { ChartAccessibilityText.deferred { summary } }
+
+    private func name(_ plain: String?, at index: Int) -> String {
+        plain ?? String(localized: LocalizedStringResource("Series \(index + 1)", locale: environment.locale, bundle: .module))
+    }
 
     private var summary: String {
         let summaries = readings.runs.enumerated().compactMap { index, runs -> String? in
             guard let latest = runs.last?.points.last?.value, let peak = runs.lazy.flatMap(\.points).map(\.value).max() else { return nil }
             let latestValue = data.format(latest)
             let peakValue = latest == peak ? latestValue : data.format(peak)
-            let name = data.series[index].name._resolveText(in: environment)
+            let name = self.name(data.series[index].accessibilityName, at: index)
             let values = String(
                 localized: LocalizedStringResource("Latest \(latestValue), peak \(peakValue)", locale: environment.locale, bundle: .module))
             return "\(name)\n\(values)"
         }
-        return summaries.isEmpty ? Text("No data", bundle: .module)._resolveText(in: environment) : summaries.joined(separator: "\n")
+        if summaries.isEmpty { return String(localized: LocalizedStringResource("No data", locale: environment.locale, bundle: .module)) }
+        return summaries.joined(separator: "\n")
     }
 
     func makeChartDescriptor() -> AXChartDescriptor {
-        let descriptor = AXChartDescriptor(title: label._resolveText(in: environment), xAxis: xAxis, yAxis: yAxis, series: series)
+        let descriptor = AXChartDescriptor(title: String(localized: title), xAxis: xAxis, yAxis: yAxis, series: series)
         descriptor.contentDirection = direction
         return descriptor
     }
 
     func updateChartDescriptor(_ descriptor: AXChartDescriptor) {
-        descriptor.title = label._resolveText(in: environment)
+        descriptor.title = String(localized: title)
         descriptor.xAxis = xAxis
         descriptor.yAxis = yAxis
         descriptor.series = series
@@ -84,7 +90,7 @@ struct SampleChartAccessibility: AXChartDescriptorRepresentable {
         var series = readings.runs.enumerated().compactMap { index, runs -> AXDataSeriesDescriptor? in
             guard !runs.isEmpty else { return nil }
             return AXDataSeriesDescriptor(
-                name: data.series[index].name._resolveText(in: environment), isContinuous: runs.count == 1 && data.mode != .step,
+                name: name(data.series[index].accessibilityName, at: index), isContinuous: runs.count == 1 && data.mode != .step,
                 dataPoints: runs.flatMap { run in
                     run.points.map { AXDataPoint(x: $0.date.timeIntervalSinceReferenceDate, y: $0.value) }
                 })
@@ -92,15 +98,15 @@ struct SampleChartAccessibility: AXChartDescriptorRepresentable {
         if let projection = data.projection {
             series.append(
                 AXDataSeriesDescriptor(
-                    name: projection.name._resolveText(in: environment), isContinuous: true,
+                    name: name(projection.accessibilityName, at: data.series.count), isContinuous: true,
                     dataPoints: [
                         AXDataPoint(x: projection.start.timeIntervalSinceReferenceDate, y: projection.startValue),
                         AXDataPoint(x: projection.crossing.timeIntervalSinceReferenceDate, y: projection.endValue)
                     ]))
         }
-        series += data.references.map { reference in
+        series += data.references.enumerated().map { index, reference in
             AXDataSeriesDescriptor(
-                name: reference.name._resolveText(in: environment), isContinuous: true,
+                name: name(reference.accessibilityName, at: data.series.count + (data.projection == nil ? 0 : 1) + index), isContinuous: true,
                 dataPoints: [data.domain.lowerBound, data.domain.upperBound].map {
                     AXDataPoint(x: $0.timeIntervalSinceReferenceDate, y: reference.value)
                 })

@@ -430,11 +430,19 @@ struct ChartFrameTests {
         #expect(try pixels(ChartFrame(title: key, trailing: key) { Color.clear }) == pixels(ChartFrame(title: key, trailing: Text(key)) { Color.clear }))
     }
 
+    @Test func legendUsesOnlyCurrentItemsAndAvailableOverflowMeasurements() {
+        let widths: [CGFloat] = [30, 40, 20]
+        #expect(ChartLegend.visibleCount(items: widths, overflow: [19], limit: 1, available: 100, spacing: 5) == 1)
+        #expect(ChartLegend.visibleCount(items: widths, overflow: [], limit: 0, available: 100, spacing: 5) == 0)
+        #expect(ChartLegend.visibleCount(items: widths, overflow: [19, 18], limit: 3, available: 97, spacing: 5) == 1)
+    }
+
     @MainActor @Test func legendFitsTheLongestPrefixAndReadsEachSeriesOncePerMoment() throws {
         let widths: [CGFloat] = [30, 40, 20]
         let overflow: [CGFloat] = [19, 18, 17]
         let limits: [CGFloat] = [10, 52, 53, 96, 97, 99, 100]
-        #expect(limits.map { ChartLegend.visibleCount(items: widths, overflow: overflow, available: $0, spacing: 5) } == [0, 0, 1, 1, 2, 2, 3])
+        #expect(
+            limits.map { ChartLegend.visibleCount(items: widths, overflow: overflow, limit: widths.count, available: $0, spacing: 5) } == [0, 0, 1, 1, 2, 2, 3])
 
         var reads: [Date?: [Int]] = [:]
         let legend = ChartLegend(

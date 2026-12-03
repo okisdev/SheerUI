@@ -1,5 +1,11 @@
 import SwiftUI
 
+func chartDurationText(_ seconds: TimeInterval) -> Text? {
+    guard seconds >= 0, seconds < Double(Int64.max) else { return nil }
+    return Text(
+        Duration.seconds(seconds), format: .units(allowed: [.days, .hours, .minutes, .seconds, .milliseconds], width: .abbreviated, maximumUnitCount: 2))
+}
+
 struct RowTimeScale {
     let domain: ClosedRange<Date>
     let width: CGFloat
@@ -93,9 +99,8 @@ struct TimeChartRows<Row, Marks: View>: View {
         }
     }
 
-    private var durationCaption: Text {
-        let duration = Duration.seconds(domain.upperBound.timeIntervalSince(domain.lowerBound))
-        let span = Text(duration, format: .units(allowed: [.days, .hours, .minutes, .seconds, .milliseconds], width: .abbreviated, maximumUnitCount: 2))
+    private var durationCaption: Text? {
+        guard let span = chartDurationText(domain.upperBound.timeIntervalSince(domain.lowerBound)) else { return nil }
         return Text("Time span: \(span)", bundle: .module)
     }
 }

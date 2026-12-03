@@ -9,6 +9,24 @@ struct TimeChartRowsTests {
         Date(timeIntervalSinceReferenceDate: seconds)
     }
 
+    @Test func durationCaptionsOmitUnrepresentableSpans() {
+        for seconds in [Double.nan, .infinity, -.infinity, .greatestFiniteMagnitude, Double(Int64.max)] {
+            #expect(chartDurationText(seconds) == nil)
+        }
+        #expect(chartDurationText(0.125) != nil)
+        let run = StateStrip.Run(interval: date(0)..<date(.greatestFiniteMagnitude), state: .running)
+        #expect(run.tooltip(timeZone: .gmt) == run.label)
+    }
+
+    @Test(arguments: [Double.infinity, .greatestFiniteMagnitude])
+    func unrepresentableDurationsRenderInBothTimeRowForms(seconds: Double) throws {
+        let domain = date(0)...date(seconds)
+        let timeline = SwimlaneTimeline(lanes: [.init(name: "Lane", slot: 0, spans: [])], domain: domain)
+        let strip = StateStrip(rows: [.init(name: "State", spans: [])], domain: domain)
+        #expect(try bitmap(timeline.frame(width: 218)).pixelsHigh > 0)
+        #expect(try bitmap(strip.frame(width: 218)).pixelsHigh > 0)
+    }
+
     @Test func horizonRowsFoldAgainstTheSameVisiblePeak() throws {
         let domain = date(0)...date(10)
         let rows = HorizonRows(

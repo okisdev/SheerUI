@@ -4,6 +4,7 @@
 
 - charts are redrawn as one system: `ChartFrame` holds a title, the current value with its denominator, a detail line, a legend, and a fixed height plot that keeps its height while loading, empty, or failed; `.card` puts it on a soft card
 - `SampleChart` draws each series as one path in a canvas, with nice value ticks, time ticks that hold across months and daylight saving, a crosshair and tooltip, references, event markers, forecasts, `.area`, `.mirrored`, and `.mirroredStacked(below:)`; a 14 series by 2000 point chart renders in about 11 ms instead of about 580 ms
+- `SampleChart` without an explicit `height` uses the density’s chart height (96 pt for compact, 160 pt for regular, and 189 pt for comfortable)
 - `SampleChart.legendTable(columns:values:)` lists each series with value columns, and clicking a row hides or shows the series without rescaling the plot
 - `ChartPalette` has fixed light and dark hues, a sequential ramp, and `otherSlot` for the series that sums what a chart leaves out
 - charts on one page share a hover moment through `chartHoverScope()`, and dragging across a time chart selects a span through `chartBrushScope(onSelect:)`; each form has one hover region, so pages of charts scroll without hit testing every mark

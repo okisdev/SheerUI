@@ -316,10 +316,11 @@ public struct ChartLegend: View {
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .overlayPreferenceValue(LegendMeasurements.self) { anchors in
                 GeometryReader { geometry in
+                    let total = min(items.count, values.count)
                     let count = Self.visibleCount(
                         items: anchors.items.map { geometry[$0].width }, overflow: anchors.overflow.map { geometry[$0].width },
-                        available: geometry.size.width, spacing: theme.density.length(Metrics.space12))
-                    row(count: count, values: values, hidden: hidden)
+                        limit: total, available: geometry.size.width, spacing: theme.density.length(Metrics.space12))
+                    row(count: count, total: total, values: values, hidden: hidden)
                 }
             }
             .transformPreference(LegendMeasurements.self) { $0 = .defaultValue }
@@ -328,14 +329,15 @@ public struct ChartLegend: View {
         }
     }
 
-    nonisolated static func visibleCount(items: [CGFloat], overflow: [CGFloat], available: CGFloat, spacing: CGFloat) -> Int {
+    nonisolated static func visibleCount(items: [CGFloat], overflow: [CGFloat], limit: Int, available: CGFloat, spacing: CGFloat) -> Int {
         var prefix: CGFloat = 0
         var visible = 0
-        for index in items.indices {
-            if prefix + overflow[index] <= available { visible = index }
+        let count = min(limit, items.count)
+        for index in 0..<count {
+            if overflow.indices.contains(index), prefix + overflow[index] <= available { visible = index }
             prefix += items[index] + spacing
         }
-        return prefix - spacing <= available ? items.count : visible
+        return prefix - spacing <= available ? count : visible
     }
 
     private func label(_ index: Int, value: Text, hidden: Bool) -> some View {
@@ -350,13 +352,13 @@ public struct ChartLegend: View {
         Text(count, format: .number.sign(strategy: .always())).monospacedDigit()
     }
 
-    private func row(count: Int, values: [Text], hidden: Binding<Set<Int>>) -> some View {
+    private func row(count: Int, total: Int, values: [Text], hidden: Binding<Set<Int>>) -> some View {
         HStack(spacing: theme.density.length(Metrics.space12)) {
             ForEach(0..<count, id: \.self) { index in
                 let isHidden = hidden.wrappedValue.contains(index)
-                if items.count > 1 {
+                if total > 1 {
                     Button {
-                        Self.toggle(index, count: items.count, hidden: &hidden.wrappedValue)
+                        Self.toggle(index, count: total, hidden: &hidden.wrappedValue)
                     } label: {
                         label(index, value: values[index], hidden: isHidden)
                     }
@@ -366,12 +368,12 @@ public struct ChartLegend: View {
                     label(index, value: values[index], hidden: isHidden)
                 }
             }
-            if count < items.count {
+            if count < total {
                 PopUpMenu {
-                    ForEach(count..<items.count, id: \.self) { index in
+                    ForEach(count..<total, id: \.self) { index in
                         let item = items[index]
                         MenuItem(item.name, selected: !hidden.wrappedValue.contains(index)) {
-                            Self.toggle(index, count: items.count, hidden: &hidden.wrappedValue)
+                            Self.toggle(index, count: total, hidden: &hidden.wrappedValue)
                         } leading: {
                             dot(item, hidden: hidden.wrappedValue.contains(index))
                         } trailing: {
@@ -379,8 +381,8 @@ public struct ChartLegend: View {
                         }
                     }
                 } label: {
-                    overflowLabel(items.count - count)
-                        .accessibilityLabel(chartOverflowLabel(items.count - count))
+                    overflowLabel(total - count)
+                        .accessibilityLabel(chartOverflowLabel(total - count))
                 }
             }
         }

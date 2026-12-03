@@ -18,37 +18,32 @@ public struct Raincloud: View {
     }
 
     @Environment(\.chartHiddenSeries) private var hidden
-    private let rows: [(name: Text, slot: Int, distribution: RaincloudDistribution?)]
-    private let domain: ClosedRange<Double>?
+    @State private var cache = RaincloudDistributions()
+    private let rows: [Row]
     private let format: (Double) -> String
 
     public init(rows: [Row], format: @escaping (Double) -> String) {
-        self.rows = rows.map { ($0.name, $0.slot, RaincloudDistribution(samples: $0.samples)) }
-        let low = self.rows.compactMap { $0.distribution?.density.first?.x }.min()
-        let high = self.rows.compactMap { $0.distribution?.density.last?.x }.max()
-        if let low, let high {
-            domain = Double(low)...Double(high)
-        } else {
-            domain = nil
-        }
+        self.rows = rows
         self.format = format
     }
 
     public var body: some View {
+        let distributions = cache.distributions(for: rows)
+        let low = distributions.compactMap { $0?.density.first?.x }.min()
+        let high = distributions.compactMap { $0?.density.last?.x }.max()
         let visible = rows.indices.filter { !hidden.contains($0) }
         Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 0) {
             ForEach(visible, id: \.self) { index in
                 let row = rows[index]
-                let data = row.distribution
+                let data = distributions[index]
                 let summary = summary(for: data)
                 GridRow {
                     row.name.lineLimit(1).frame(maxWidth: 110, alignment: .leading).fixedSize(horizontal: true, vertical: false)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(row.name)
                         .accessibilityValue(summary)
-                        .accessibilityHint(summary)
                     Canvas { context, size in
-                        if let domain { data?.draw(in: context, width: size.width, domain: domain, slot: row.slot) }
+                        if let low, let high { data?.draw(in: context, width: size.width, domain: low...high, slot: row.slot) }
                     }
                     .frame(height: 44)
                     .chartRowBounds(index)
@@ -60,15 +55,15 @@ public struct Raincloud: View {
                     }
                 }
             }
-            if let domain {
+            if let low, let high {
                 GridRow {
                     Color.clear.frame(width: 0, height: 0)
-                    axis(domain)
+                    axis(low...high)
                 }
             }
         }
         .chartRowTooltips { index, _, _ in
-            rows.indices.contains(index) ? summary(for: rows[index].distribution) : nil
+            rows.indices.contains(index) ? summary(for: distributions[index]) : nil
         }
         .textRole(.rowMeta)
         .transaction { $0.animation = nil }
@@ -105,7 +100,19 @@ public struct Raincloud: View {
     }
 }
 
-struct RaincloudDistribution {
+final class RaincloudDistributions {
+    private var entries: [(samples: [Double], distribution: RaincloudDistribution?)] = []
+
+    func distributions(for rows: [Raincloud.Row]) -> [RaincloudDistribution?] {
+        entries = rows.enumerated().map { index, row in
+            if entries.indices.contains(index), entries[index].samples == row.samples { return entries[index] }
+            return (row.samples, RaincloudDistribution(samples: row.samples))
+        }
+        return entries.map(\.distribution)
+    }
+}
+
+final class RaincloudDistribution: Sendable {
     let count: Int
     let maximum: Double
     let p5: Double
@@ -128,7 +135,14 @@ struct RaincloudDistribution {
         p75 = Self.percentile(0.75, in: sorted)
         p95 = Self.percentile(0.95, in: sorted)
 
-        density = Self.kernelDensity(samples: sorted, low: first, high: last)
+        let densityLimit = 2000
+        let samples =
+            sorted.count <= densityLimit
+            ? sorted
+            : (0..<densityLimit).map { index in
+                Self.percentile(Double(index) / Double(densityLimit - 1), in: sorted)
+            }
+        density = Self.kernelDensity(samples: samples, low: first, high: last)
 
         let limit = min(400, sorted.count)
         dots = (0..<limit).map { index in

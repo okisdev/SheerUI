@@ -4,6 +4,27 @@ import Testing
 @testable import SheerUI
 
 struct RaincloudTests {
+    @Test func changingOneRowsSamplesReusesTheOtherDistribution() throws {
+        let cache = RaincloudDistributions()
+        var rows = [Raincloud.Row(name: "First", slot: 0, samples: [1, 3]), .init(name: "Second", slot: 1, samples: [5])]
+        let before = cache.distributions(for: rows)
+        rows[1].samples.append(7)
+        let after = cache.distributions(for: rows)
+        #expect(before[0] === after[0])
+        #expect(before[1] !== after[1])
+        #expect(after[1]?.p50 == 6)
+        #expect(cache.distributions(for: []).isEmpty)
+    }
+
+    @Test func largeDensityUsesQuantilesAndKeepsFullSampleStatistics() throws {
+        let samples = (0...9995).map(Double.init)
+        let data = try #require(RaincloudDistribution(samples: samples))
+        let quantiles = (0..<2000).map { Double($0) * 5 }
+        let reference = try #require(RaincloudDistribution(samples: quantiles))
+        #expect(data.count == samples.count && data.p50 == 4997.5 && data.maximum == 9995)
+        #expect(zip(data.density, reference.density).allSatisfy { $0.x == $1.x && abs($0.y - $1.y) < 1e-16 })
+    }
+
     @Test func percentilesInterpolateSortedFiniteSamples() throws {
         let data = try #require(RaincloudDistribution(samples: [30, .nan, -10, .infinity, 20, 0, 10]))
         #expect(data.count == 5)

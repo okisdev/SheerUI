@@ -41,7 +41,7 @@ public struct Meter: View {
     public var body: some View {
         GeometryReader { geometry in
             Capsule()
-                .fill(warning ? AnyShapeStyle(theme.palette.warning) : ChartPalette.color(0))
+                .fill(warning ? AnyShapeStyle(theme.palette.warning) : theme.palette.accentStyle)
                 .frame(width: hiddenSeries.contains(0) ? 0 : geometry.size.width * clampedFraction(value))
         }
         .frame(height: theme.density.length(Metrics.space4))
@@ -58,10 +58,11 @@ public struct ShareBar: View {
     @Environment(\.theme) private var theme
     @Environment(\.chartHiddenSeries) private var hiddenSeries
     private let fraction: Double
-    private let slot: Int
+    private let slot: Int?
 
     public init(fraction: Double) {
-        self.init(fraction: fraction, slot: 0)
+        self.fraction = clampedFraction(fraction)
+        self.slot = nil
     }
 
     public init(fraction: Double, slot: Int) {
@@ -72,7 +73,7 @@ public struct ShareBar: View {
     public var body: some View {
         GeometryReader { geometry in
             RoundedRectangle(cornerRadius: 2)
-                .fill(ChartPalette.color(slot))
+                .fill(slot.map(ChartPalette.color) ?? theme.palette.accentStyle)
                 .frame(width: hiddenSeries.contains(0) ? 0 : geometry.size.width * fraction)
         }
         .frame(width: theme.density.length(Metrics.meterWidth), height: 4)

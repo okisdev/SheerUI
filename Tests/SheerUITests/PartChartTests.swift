@@ -290,16 +290,48 @@ struct PartChartTests {
         #expect(fifth.blueComponent > fifth.redComponent)
     }
 
-    @MainActor @Test func aLongCapacityLegendEntryFitsANarrowHost() throws {
+    @MainActor @Test(arguments: [CGFloat(120), 218])
+    func aLongCapacityLegendEntryFitsANarrowHost(width: CGFloat) throws {
         let part = CapacityPart(name: Text(verbatim: String(repeating: "Long name ", count: 20)), slot: 0, value: 1)
+        var textBounds: [CGRect] = []
+        var truncation: [Bool] = []
         let view = CapacityLegend(parts: [part]) { _ in "1 MB" }
-            .frame(width: 120)
-            .padding(.trailing, 140)
-        let bitmap = NSBitmapImageRep(cgImage: try #require(ImageRenderer(content: view).cgImage))
+            .frame(width: width)
+            .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
+                GeometryReader { geometry in
+                    let _ = truncation = layouts.map { $0.layout.isTruncated }
+                    let _ =
+                        textBounds = layouts.compactMap { text in
+                            let origin = geometry[text.origin]
+                            return text.layout.first?.typographicBounds.rect.offsetBy(dx: origin.x, dy: origin.y)
+                        }
+                    Color.clear
+                }
+            }
+        let bitmap = NSBitmapImageRep(cgImage: try #require(ImageRenderer(content: view.padding(.trailing, 140)).cgImage))
         #expect(
-            (120..<bitmap.pixelsWide).allSatisfy { x in
+            (Int(width)..<bitmap.pixelsWide).allSatisfy { x in
                 (0..<bitmap.pixelsHigh).allSatisfy { y in bitmap.colorAt(x: x, y: y)?.alphaComponent == 0 }
             })
+        #expect(truncation == [true, false])
+        #expect(textBounds.count == 2)
+        #expect(textBounds.allSatisfy { $0.minX >= 0 && $0.maxX <= width })
+    }
+
+    @MainActor @Test func meterAndShareBarUseTheAccentUnlessAWarningOrSlotIsRequested() throws {
+        func fill(_ view: some View) throws -> NSColor {
+            let bar = view.frame(width: 90).theme {
+                $0.palette.accent = .red
+                $0.palette.warning = Color(red: 0, green: 1, blue: 0)
+                $0.palette.kinds = [.blue]
+            }
+            let bitmap = NSBitmapImageRep(cgImage: try #require(ImageRenderer(content: bar).cgImage))
+            return try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.deviceRGB))
+        }
+        #expect(try fill(Meter(value: 1)).redComponent > 0.9)
+        #expect(try fill(ShareBar(fraction: 1)).redComponent > 0.9)
+        #expect(try fill(Meter(value: 1, warning: true)).greenComponent > 0.9)
+        #expect(try fill(ShareBar(fraction: 1, slot: 0)).blueComponent > 0.9)
     }
 
     @MainActor @Test func hidingASeriesUpdatesTheMeterMarksAndLedgersTogether() throws {

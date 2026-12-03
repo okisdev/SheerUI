@@ -108,10 +108,11 @@ public struct StateStrip: View {
 
         func tooltip(timeZone: TimeZone) -> Text {
             let seconds = interval.upperBound.timeIntervalSince(interval.lowerBound)
+            guard let duration = chartDurationText(seconds) else { return label }
             var style = Date.IntervalFormatStyle(timeZone: timeZone).hour().minute()
             if seconds < 60 { style = style.second() }
             let times = Text(interval, format: style)
-            return Text("\(label)\n\(times) (\(StateStrip.duration(seconds)))", bundle: .module)
+            return Text("\(label)\n\(times) (\(duration))", bundle: .module)
         }
     }
 
@@ -169,10 +170,6 @@ public struct StateStrip: View {
         self.domain = domain
     }
 
-    nonisolated private static func duration(_ seconds: TimeInterval) -> Text {
-        Text(Duration.seconds(seconds), format: .units(allowed: [.days, .hours, .minutes, .seconds, .milliseconds], width: .abbreviated, maximumUnitCount: 2))
-    }
-
     public var body: some View {
         let visible = rows.indices.filter { !hidden.contains($0) }
         if !visible.isEmpty {
@@ -215,7 +212,7 @@ public struct StateStrip: View {
                         .clipShape(.rect(cornerRadius: 2))
                         .accessibilityHidden(true)
                     state?.label ?? Text("Not recorded", bundle: .module)
-                    Self.duration(totals[state, default: 0]).monospacedDigit()
+                    chartDurationText(totals[state, default: 0]).monospacedDigit()
                 }
                 .accessibilityElement(children: .combine)
             }

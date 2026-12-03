@@ -53,7 +53,8 @@ struct ReviewRegressionTests {
         try #require(
             layoutUntil(host) {
                 accessibilityElement(in: host) {
-                    $0.accessibilityLabel?() == "Samples" && $0.accessibilityHelp?()?.contains("Reading 10.0") == true
+                    $0.accessibilityLabel?() == "Samples" && $0.accessibilityValueDescription?()?.contains("Reading 10.0") == true
+                        && $0.accessibilityHelp?() == nil
                 } != nil
             })
         #expect(
@@ -402,6 +403,30 @@ struct ReviewRegressionTests {
                     let value: String? = $0.accessibilityValue?()
                     return value == percent
                 })
+        }
+    }
+
+    @Test func waffleAnnouncesOnePlotSummaryAndEachLedgerRow() throws {
+        let parts = [CapacityPart(name: "First", slot: 0, value: 75), CapacityPart(name: "Second", slot: 1, value: 25)]
+        let chart = Waffle(parts: parts, total: 100) { String(Int($0)) }
+        let host = NSHostingView(rootView: chart.frame(width: 344).environment(\.locale, Locale(identifier: "en_US")).environment(\.accessibilityEnabled, true))
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        try #require(layoutUntil(host) { accessibilityElement(in: host) { $0.accessibilityLabel?() == "Chart" } != nil })
+        let plot = try #require(accessibilityElement(in: host) { $0.accessibilityLabel?() == "Chart" })
+        let summary: String? = plot.accessibilityValue?()
+        #expect(plot.accessibilityRole?() == .image)
+        #expect(summary == "First: 75\nSecond: 25")
+        let children = plot.accessibilityChildren?() ?? []
+        #expect(children.isEmpty)
+        for cell in ["First", "75%", "Second", "25%"] {
+            #expect(
+                accessibilityElement(in: host) {
+                    let value: String? = $0.accessibilityValue?()
+                    return $0.accessibilityRole?() == .staticText && value == cell
+                } != nil)
         }
     }
 

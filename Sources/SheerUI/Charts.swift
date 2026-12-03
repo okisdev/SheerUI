@@ -37,7 +37,10 @@ extension Theme.Palette {
 }
 
 public struct ChartSeries {
-    public var name: Text
+    public var name: Text {
+        didSet { accessibilityName = nil }
+    }
+    private(set) var accessibilityName: String?
     public var slot: Int
     public var points: [(date: Date, value: Double)]
 
@@ -50,6 +53,18 @@ public struct ChartSeries {
         gaps = nil
     }
 
+    @_disfavoredOverload
+    public init(name: String, slot: Int, points: [(date: Date, value: Double)]) {
+        self.init(name: Text(verbatim: name), slot: slot, points: points)
+        accessibilityName = name
+    }
+
+    public init(name: LocalizedStringResource, slot: Int, points: [(date: Date, value: Double)]) {
+        self.init(name: Text(name), slot: slot, points: points)
+        accessibilityName = String(localized: name)
+    }
+
+    @_disfavoredOverload
     public init(name: LocalizedStringKey, slot: Int, points: [(date: Date, value: Double)]) {
         self.init(name: Text(name), slot: slot, points: points)
     }
@@ -61,6 +76,18 @@ public struct ChartSeries {
         gaps = Set(points.compactMap { $0.value == nil ? $0.date : nil })
     }
 
+    @_disfavoredOverload
+    public init(name: String, slot: Int, points: [(date: Date, value: Double?)]) {
+        self.init(name: Text(verbatim: name), slot: slot, points: points)
+        accessibilityName = name
+    }
+
+    public init(name: LocalizedStringResource, slot: Int, points: [(date: Date, value: Double?)]) {
+        self.init(name: Text(name), slot: slot, points: points)
+        accessibilityName = String(localized: name)
+    }
+
+    @_disfavoredOverload
     public init(name: LocalizedStringKey, slot: Int, points: [(date: Date, value: Double?)]) {
         self.init(name: Text(name), slot: slot, points: points)
     }
@@ -68,13 +95,22 @@ public struct ChartSeries {
 
 public struct ChartReference {
     public var value: Double
-    public var name: Text
+    public var name: Text {
+        didSet { accessibilityName = nil }
+    }
+    private(set) var accessibilityName: String?
 
     public init(value: Double, name: Text) {
         self.value = value
         self.name = name
     }
 
+    public init(value: Double, name: LocalizedStringResource) {
+        self.init(value: value, name: Text(name))
+        accessibilityName = String(localized: name)
+    }
+
+    @_disfavoredOverload
     public init(value: Double, name: LocalizedStringKey) {
         self.init(value: value, name: Text(name))
     }
@@ -195,13 +231,22 @@ public struct SampleChart: View {
     }
 
     public func forecast(to value: Double, name: Text) -> Self {
-        var chart = self
-        chart.presentation = SampleChartPresentation(data: presentation.data, target: ChartReference(value: value, name: name))
-        return chart
+        forecast(to: ChartReference(value: value, name: name))
     }
 
+    public func forecast(to value: Double, name: LocalizedStringResource) -> Self {
+        forecast(to: ChartReference(value: value, name: name))
+    }
+
+    @_disfavoredOverload
     public func forecast(to value: Double, name: LocalizedStringKey) -> Self {
-        forecast(to: value, name: Text(name))
+        forecast(to: ChartReference(value: value, name: name))
+    }
+
+    private func forecast(to target: ChartReference) -> Self {
+        var chart = self
+        chart.presentation = SampleChartPresentation(data: presentation.data, target: target)
+        return chart
     }
 
     public var body: some View {
@@ -557,7 +602,7 @@ extension SampleChartData.Segment {
 
 struct SampleChartProjection {
     let series: Int
-    let name: Text
+    let accessibilityName: String?
     let start: Date
     let crossing: Date
     var startValue: Double
@@ -601,7 +646,9 @@ enum SampleChartForecast {
         let crossing = last.date.addingTimeInterval(delta)
         guard crossing > last.date, crossing.timeIntervalSinceReferenceDate.isFinite, (intercept * magnitude).isFinite else { return nil }
         self = .projected(
-            .init(series: series, name: target.name, start: last.date, crossing: crossing, startValue: intercept * magnitude, endValue: target.value))
+            .init(
+                series: series, accessibilityName: target.accessibilityName, start: last.date, crossing: crossing, startValue: intercept * magnitude,
+                endValue: target.value))
     }
 }
 

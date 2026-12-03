@@ -175,15 +175,10 @@ private struct WaffleDots: View {
                 context.fill(dot, with: .style(part.map { data.segments[$0].style } ?? empty))
             }
         }
-        .accessibilityLabel(data.segments.isEmpty ? Text("No data", bundle: .module) : Text(verbatim: ""))
-        .accessibilityChildren {
-            ForEach(data.dots.indices, id: \.self) { index in
-                if let part = data.dots[index] {
-                    let segment = data.segments[part]
-                    Circle().accessibilityLabel(name(segment)).accessibilityValue(value(segment))
-                }
-            }
-        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isImage)
+        .accessibilityLabel(data.segments.isEmpty ? Text("No data", bundle: .module) : Text("Chart", bundle: .module))
+        .accessibilityValue(summary)
         .modifier(
             ChartPlotHover { point, _, size in
                 let pitch = size.height / 10
@@ -199,6 +194,13 @@ private struct WaffleDots: View {
             }
         )
         .compositingGroup()
+    }
+
+    private var summary: Text {
+        data.segments.reduce(nil as Text?) { previous, segment in
+            let part = Text("\(name(segment)): \(value(segment))", bundle: .module)
+            return previous.map { Text("\($0)\n\(part)", bundle: .module) } ?? part
+        } ?? Text(verbatim: "")
     }
 }
 
