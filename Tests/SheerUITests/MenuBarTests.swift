@@ -47,6 +47,15 @@ struct MenuBarTests {
         #expect(multiple == CGSize(width: 300, height: 112))
     }
 
+    @Test(arguments: [MenuBarPanelStyle.plain, .cards])
+    func takesTheWidthItIsGiven(_ style: MenuBarPanelStyle) throws {
+        let wide = try size(MenuBarPanel(style: style, width: 380) { Color.clear.frame(height: 20) })
+        let narrow = try size(MenuBarPanel(style: style, width: 260) { Color.clear.frame(height: 20) })
+        #expect(wide.width == 380)
+        #expect(narrow.width == 260)
+        #expect(wide.height == narrow.height)
+    }
+
     @Test(arguments: ["1 KB/s", "12 MB/s", "999 MB/s"])
     func stackKeepsItsReservedWidth(_ value: String) throws {
         let reserve = Text(verbatim: "↓ 999 MB/s")

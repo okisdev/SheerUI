@@ -1,0 +1,428 @@
+import SwiftUI
+
+public enum ChartFrameState {
+    case loading
+    case empty(Text)
+    case failed(Text)
+    case loaded
+    case switching
+
+    public static func empty(_ message: LocalizedStringKey) -> Self { .empty(Text(message)) }
+    public static func failed(_ message: LocalizedStringKey) -> Self { .failed(Text(message)) }
+}
+
+extension EnvironmentValues {
+    /// Every form that draws series reads these hidden indices in the original input order, independent of palette slots.
+    @Entry public var chartHiddenSeries: Set<Int> = []
+    @Entry var chartLegendSelection: Binding<Set<Int>>?
+    @Entry var chartPlotHeight: CGFloat?
+}
+
+extension View {
+    /// Shares hidden series between a legend and the chart forms in this view.
+    public func chartLegendSelection(_ hidden: Binding<Set<Int>>) -> some View {
+        modifier(ChartLegendSelection(hidden: hidden))
+    }
+}
+
+private struct ChartLegendSelection: ViewModifier {
+    @Binding var hidden: Set<Int>
+
+    func body(content: Content) -> some View {
+        content.environment(\.chartLegendSelection, $hidden).environment(\.chartHiddenSeries, hidden)
+    }
+}
+
+extension Theme.Density {
+    var chartHeight: CGFloat { self == .compact ? 96 : length(160) }
+}
+
+public struct ChartFrame<Content: View>: View {
+    private var style = Theme.GroupSurface.plain
+    private var showsValueRow = true
+    private let title: Text
+    private let trailing: Text?
+    private let value: Text?
+    private let detail: Text?
+    private let legend: ChartLegend?
+    private let state: ChartFrameState
+    private let height: CGFloat?
+    private let content: Content
+    @Environment(\.theme) private var theme
+    @Environment(\.pixelLength) private var pixel
+    @Environment(\.chartHiddenSeries) private var inheritedHidden
+    @Environment(\.chartLegendSelection) private var selection
+    @State private var hidden: Set<Int> = []
+
+    /// - Parameter height: The plot height. Pass the form's own height when it exceeds the density default.
+    public init(
+        title: Text, value: Text? = nil, detail: Text? = nil, trailing: Text? = nil, legend: ChartLegend? = nil, state: ChartFrameState = .loaded,
+        height: CGFloat? = nil, @ViewBuilder content: () -> Content
+    ) {
+        self.title = title
+        self.value = value
+        self.detail = detail
+        self.trailing = trailing
+        self.legend = legend
+        self.state = state
+        self.height = height
+        self.content = content()
+    }
+
+    /// - Parameter height: The plot height. Pass the form's own height when it exceeds the density default.
+    public init(
+        title: LocalizedStringKey, value: Text? = nil, detail: Text? = nil, trailing: Text? = nil, legend: ChartLegend? = nil,
+        state: ChartFrameState = .loaded, height: CGFloat? = nil, @ViewBuilder content: () -> Content
+    ) {
+        self.init(
+            title: Text(title), value: value, detail: detail, trailing: trailing, legend: legend, state: state, height: height, content: content)
+    }
+
+    /// - Parameter height: The plot height. Pass the form's own height when it exceeds the density default.
+    public init(
+        title: Text, trailing: Text? = nil, legend: ChartLegend? = nil, state: ChartFrameState = .loaded,
+        height: CGFloat? = nil, @ViewBuilder content: () -> Content
+    ) {
+        self.init(title: title, value: nil as Text?, trailing: trailing, legend: legend, state: state, height: height, content: content)
+        showsValueRow = false
+    }
+
+    /// - Parameter height: The plot height. Pass the form's own height when it exceeds the density default.
+    @_disfavoredOverload
+    public init(
+        title: Text, value: LocalizedStringKey? = nil, detail: LocalizedStringKey? = nil, trailing: LocalizedStringKey? = nil,
+        legend: ChartLegend? = nil, state: ChartFrameState = .loaded, height: CGFloat? = nil, @ViewBuilder content: () -> Content
+    ) {
+        self.init(
+            title: title, value: value.map { Text($0) }, detail: detail.map { Text($0) }, trailing: trailing.map { Text($0) }, legend: legend,
+            state: state, height: height, content: content)
+    }
+
+    /// - Parameter height: The plot height. Pass the form's own height when it exceeds the density default.
+    @_disfavoredOverload
+    public init(
+        title: Text, trailing: LocalizedStringKey?, legend: ChartLegend? = nil, state: ChartFrameState = .loaded,
+        height: CGFloat? = nil, @ViewBuilder content: () -> Content
+    ) {
+        self.init(title: title, trailing: trailing.map { Text($0) }, legend: legend, state: state, height: height, content: content)
+    }
+
+    /// - Parameter height: The plot height. Pass the form's own height when it exceeds the density default.
+    public init(
+        title: LocalizedStringKey, trailing: Text? = nil, legend: ChartLegend? = nil, state: ChartFrameState = .loaded,
+        height: CGFloat? = nil, @ViewBuilder content: () -> Content
+    ) {
+        self.init(title: title, value: nil as Text?, trailing: trailing, legend: legend, state: state, height: height, content: content)
+        showsValueRow = false
+    }
+
+    /// - Parameter height: The plot height. Pass the form's own height when it exceeds the density default.
+    @_disfavoredOverload
+    public init(
+        title: LocalizedStringKey, value: LocalizedStringKey? = nil, detail: LocalizedStringKey? = nil, trailing: LocalizedStringKey? = nil,
+        legend: ChartLegend? = nil, state: ChartFrameState = .loaded, height: CGFloat? = nil, @ViewBuilder content: () -> Content
+    ) {
+        self.init(
+            title: title, value: value.map { Text($0) }, detail: detail.map { Text($0) }, trailing: trailing.map { Text($0) }, legend: legend,
+            state: state, height: height, content: content)
+    }
+
+    /// - Parameter height: The plot height. Pass the form's own height when it exceeds the density default.
+    @_disfavoredOverload
+    public init(
+        title: LocalizedStringKey, trailing: LocalizedStringKey?, legend: ChartLegend? = nil, state: ChartFrameState = .loaded,
+        height: CGFloat? = nil, @ViewBuilder content: () -> Content
+    ) {
+        self.init(title: title, trailing: trailing.map { Text($0) }, legend: legend, state: state, height: height, content: content)
+    }
+
+    public init(
+        style: Theme.GroupSurface, title: Text, value: Text? = nil, detail: Text? = nil, trailing: Text? = nil, legend: ChartLegend? = nil,
+        state: ChartFrameState = .loaded, height: CGFloat? = nil, @ViewBuilder content: () -> Content
+    ) {
+        self.init(title: title, value: value, detail: detail, trailing: trailing, legend: legend, state: state, height: height, content: content)
+        self.style = style
+        showsValueRow = value != nil || detail != nil
+    }
+
+    public init(
+        style: Theme.GroupSurface, title: LocalizedStringKey, value: Text? = nil, detail: Text? = nil, trailing: Text? = nil, legend: ChartLegend? = nil,
+        state: ChartFrameState = .loaded, height: CGFloat? = nil, @ViewBuilder content: () -> Content
+    ) {
+        self.init(
+            style: style, title: Text(title), value: value, detail: detail, trailing: trailing, legend: legend, state: state, height: height, content: content)
+    }
+
+    @_disfavoredOverload
+    public init(
+        style: Theme.GroupSurface, title: Text, value: LocalizedStringKey? = nil, detail: LocalizedStringKey? = nil, trailing: LocalizedStringKey? = nil,
+        legend: ChartLegend? = nil, state: ChartFrameState = .loaded, height: CGFloat? = nil, @ViewBuilder content: () -> Content
+    ) {
+        self.init(
+            style: style, title: title, value: value.map { Text($0) }, detail: detail.map { Text($0) }, trailing: trailing.map { Text($0) }, legend: legend,
+            state: state, height: height, content: content)
+    }
+
+    @_disfavoredOverload
+    public init(
+        style: Theme.GroupSurface, title: LocalizedStringKey, value: LocalizedStringKey? = nil, detail: LocalizedStringKey? = nil,
+        trailing: LocalizedStringKey? = nil, legend: ChartLegend? = nil, state: ChartFrameState = .loaded, height: CGFloat? = nil,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.init(
+            style: style, title: Text(title), value: value, detail: detail, trailing: trailing, legend: legend, state: state, height: height, content: content)
+    }
+
+    public var body: some View {
+        let height = max(0, height ?? theme.density.chartHeight)
+        let count = legend?.items.count ?? 0
+        let hidden = selection ?? $hidden
+        ChartHoverBinding { hover in
+            VStack(alignment: .leading, spacing: 0) {
+                if style == .card {
+                    ViewThatFits(in: .horizontal) {
+                        cardRow(trailing: trailing)
+                        VStack(alignment: .leading, spacing: theme.density.length(Metrics.space2)) {
+                            cardRow(trailing: nil)
+                            trailing.textRole(.rowMeta).foregroundStyle(theme.palette.secondaryInk)
+                        }
+                    }
+                    .lineLimit(1)
+                } else {
+                    HStack(alignment: .firstTextBaseline) {
+                        title.textRole(.sectionLabel).layoutPriority(1)
+                        Spacer(minLength: theme.density.length(Metrics.space8))
+                        trailing.textRole(.rowMeta).foregroundStyle(theme.palette.secondaryInk)
+                    }
+                    .lineLimit(1)
+                }
+                if style == .plain, showsValueRow {
+                    HStack(alignment: .firstTextBaseline, spacing: value == nil || detail == nil ? 0 : theme.density.length(Metrics.space8)) {
+                        (value ?? Text(verbatim: " ")).textRole(.figure).monospacedDigit()
+                            .frame(width: value == nil ? 0 : nil)
+                            .accessibilityHidden(value == nil)
+                        (detail ?? Text(verbatim: " ")).textRole(.rowMeta).foregroundStyle(theme.palette.secondaryInk).monospacedDigit()
+                            .frame(width: detail == nil ? 0 : nil)
+                            .accessibilityHidden(detail == nil)
+                    }
+                    .lineLimit(1)
+                    .padding(.top, theme.density.length(Metrics.space6))
+                }
+                if let legend {
+                    legend
+                        .environment(\.chartLegendSelection, hidden)
+                        .padding(.top, Metrics.space8)
+                }
+                plot
+                    .environment(\.chartLegendSelection, legend == nil ? selection : hidden)
+                    .environment(\.chartHiddenSeries, legend == nil ? inheritedHidden : ChartLegend.validSelection(hidden.wrappedValue, count: count))
+                    .environment(\.chartPlotHeight, height)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: height)
+                    .clipped()
+                    .padding(.top, Metrics.space16)
+            }
+            .padding(style == .card ? Metrics.space20 : 0)
+            .background {
+                if style == .card {
+                    RoundedRectangle(cornerRadius: theme.radius.group).fill(theme.palette.group)
+                }
+            }
+            .environment(\.chartHover, hover)
+        }
+        .onChange(of: count) { _, count in
+            if legend != nil { hidden.wrappedValue = ChartLegend.validSelection(hidden.wrappedValue, count: count) }
+        }
+    }
+
+    private func cardRow(trailing: Text?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: theme.density.length(Metrics.space8)) {
+            title.textRole(.sectionLabel).layoutPriority(2)
+            Spacer(minLength: 0)
+            trailing.textRole(.rowMeta).foregroundStyle(theme.palette.secondaryInk).layoutPriority(1)
+            if value != nil || detail != nil {
+                VStack(alignment: .trailing, spacing: theme.density.length(Metrics.space2)) {
+                    value.textRole(.figure)
+                    detail.textRole(.rowMeta).foregroundStyle(theme.palette.secondaryInk).frame(idealWidth: 0)
+                }
+                .monospacedDigit()
+            }
+        }
+    }
+
+    @ViewBuilder private var plot: some View {
+        switch state {
+        case .loading:
+            Rectangle().fill(theme.palette.hairline).frame(height: pixel)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .accessibilityLabel(Text("Loading", bundle: .module))
+        case .empty(let message), .failed(let message):
+            message.textRole(.rowMeta).foregroundStyle(theme.palette.secondaryInk).lineLimit(1)
+        case .loaded, .switching:
+            content.switching(isSwitching)
+        }
+    }
+
+    private var isSwitching: Bool {
+        if case .switching = state { return true }
+        return false
+    }
+}
+
+public struct ChartLegend: View {
+    public struct Item {
+        let name: Text
+        let slot: Int
+        let value: (Date?) -> Text
+
+        /// A nil moment requests the latest value.
+        public init(name: Text, slot: Int, value: @escaping (Date?) -> Text) {
+            self.name = name
+            self.slot = slot
+            self.value = value
+        }
+
+        public init(name: LocalizedStringKey, slot: Int, value: @escaping (Date?) -> Text) {
+            self.init(name: Text(name), slot: slot, value: value)
+        }
+    }
+
+    fileprivate let items: [Item]
+    @Environment(\.chartLegendSelection) private var selection
+    @State private var local: Set<Int> = []
+    @Environment(\.theme) private var theme
+
+    public init(items: [Item]) { self.items = items }
+
+    public var body: some View {
+        let hidden = selection ?? $local
+        ChartHoverReader { hover in
+            let date = hover.wrappedValue.date
+            let values = items.map { $0.value(date) }
+            HStack(spacing: theme.density.length(Metrics.space12)) {
+                if items.isEmpty { Text(verbatim: " ") }
+                ForEach(items.indices, id: \.self) { index in
+                    label(index, value: values[index], hidden: false)
+                        .anchorPreference(key: LegendMeasurements.self, value: .bounds) { .init(items: [$0]) }
+                        .overlay {
+                            overflowLabel(items.count - index)
+                                .fixedSize()
+                                .anchorPreference(key: LegendMeasurements.self, value: .bounds) { .init(overflow: [$0]) }
+                        }
+                }
+            }
+            .fixedSize()
+            .hidden()
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .overlayPreferenceValue(LegendMeasurements.self) { anchors in
+                GeometryReader { geometry in
+                    let total = min(items.count, values.count)
+                    let count = Self.visibleCount(
+                        items: anchors.items.map { geometry[$0].width }, overflow: anchors.overflow.map { geometry[$0].width },
+                        limit: total, available: geometry.size.width, spacing: theme.density.length(Metrics.space12))
+                    row(count: count, total: total, values: values, hidden: hidden)
+                }
+            }
+            .transformPreference(LegendMeasurements.self) { $0 = .defaultValue }
+            .textRole(.rowMeta)
+            .lineLimit(1)
+        }
+    }
+
+    nonisolated static func visibleCount(items: [CGFloat], overflow: [CGFloat], limit: Int, available: CGFloat, spacing: CGFloat) -> Int {
+        var prefix: CGFloat = 0
+        var visible = 0
+        let count = min(limit, items.count)
+        for index in 0..<count {
+            if overflow.indices.contains(index), prefix + overflow[index] <= available { visible = index }
+            prefix += items[index] + spacing
+        }
+        return prefix - spacing <= available ? count : visible
+    }
+
+    private func label(_ index: Int, value: Text, hidden: Bool) -> some View {
+        HStack(spacing: theme.density.length(Metrics.space4)) {
+            dot(items[index], hidden: hidden)
+            items[index].name
+            value.monospacedDigit().foregroundStyle(theme.palette.secondaryInk)
+        }
+    }
+
+    private func overflowLabel(_ count: Int) -> some View {
+        Text(count, format: .number.sign(strategy: .always())).monospacedDigit()
+    }
+
+    private func row(count: Int, total: Int, values: [Text], hidden: Binding<Set<Int>>) -> some View {
+        HStack(spacing: theme.density.length(Metrics.space12)) {
+            ForEach(0..<count, id: \.self) { index in
+                let isHidden = hidden.wrappedValue.contains(index)
+                if total > 1 {
+                    Button {
+                        Self.toggle(index, count: total, hidden: &hidden.wrappedValue)
+                    } label: {
+                        label(index, value: values[index], hidden: isHidden)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isHidden ? [] : .isSelected)
+                } else {
+                    label(index, value: values[index], hidden: isHidden)
+                }
+            }
+            if count < total {
+                PopUpMenu {
+                    ForEach(count..<total, id: \.self) { index in
+                        let item = items[index]
+                        MenuItem(item.name, selected: !hidden.wrappedValue.contains(index)) {
+                            Self.toggle(index, count: total, hidden: &hidden.wrappedValue)
+                        } leading: {
+                            dot(item, hidden: hidden.wrappedValue.contains(index))
+                        } trailing: {
+                            values[index].monospacedDigit()
+                        }
+                    }
+                } label: {
+                    overflowLabel(total - count)
+                        .accessibilityLabel(chartOverflowLabel(total - count))
+                }
+            }
+        }
+        .fixedSize()
+    }
+
+    private func dot(_ item: Item, hidden: Bool) -> some View {
+        Circle().strokeBorder(ChartPalette.color(item.slot), lineWidth: 1)
+            .background { if !hidden { Circle().fill(ChartPalette.color(item.slot)) } }
+            .frame(width: theme.density.length(Metrics.space6), height: theme.density.length(Metrics.space6))
+    }
+
+    nonisolated static func validSelection(_ hidden: Set<Int>, count: Int) -> Set<Int> {
+        var valid = hidden.filter { (0..<count).contains($0) }
+        if valid.count == count { valid.remove(0) }
+        return valid
+    }
+
+    nonisolated static func toggle(_ index: Int, count: Int, hidden: inout Set<Int>) {
+        hidden = validSelection(hidden, count: count)
+        guard (0..<count).contains(index) else { return }
+        if hidden.contains(index) {
+            hidden.remove(index)
+        } else if hidden.count + 1 < count {
+            hidden.insert(index)
+        }
+    }
+}
+
+private struct LegendMeasurements: PreferenceKey {
+    var items: [Anchor<CGRect>] = []
+    var overflow: [Anchor<CGRect>] = []
+    static var defaultValue: Self { Self() }
+    static func reduce(value: inout Self, nextValue: () -> Self) {
+        let next = nextValue()
+        value.items += next.items
+        value.overflow += next.overflow
+    }
+}
+
+func chartOverflowLabel(_ count: Int) -> Text {
+    Text("\(count) more series", bundle: .module)
+}

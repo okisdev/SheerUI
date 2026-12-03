@@ -206,15 +206,17 @@ extension EnvironmentValues {
     @Entry var menuBarPanelStyle = MenuBarPanelStyle.plain
 }
 
-/// The popover of a status item. By default its sections sit on one opaque surface parted by hairlines, so a panel of short sections reads as one list; `.cards` lifts each section onto a card of its own. A plain panel has two edges: hairlines and row fills reach 12 points from its sides, and text and controls stand 20 points in, so a highlighted row is exactly as wide as the hairlines around it.
+/// The popover of a status item, `width` points wide at the standard density. By default its sections sit on one opaque surface parted by hairlines, so a panel of short sections reads as one list; `.cards` lifts each section onto a card of its own. A plain panel has two edges: hairlines and row fills reach 12 points from its sides, and text and controls stand 20 points in, so a highlighted row is exactly as wide as the hairlines around it.
 public struct MenuBarPanel<Content: View>: View {
     @Environment(\.theme) private var theme
     @Environment(\.pixelLength) private var pixel
     let style: MenuBarPanelStyle
+    let width: CGFloat
     @ViewBuilder let content: Content
 
-    public init(style: MenuBarPanelStyle = .plain, @ViewBuilder content: () -> Content) {
+    public init(style: MenuBarPanelStyle = .plain, width: CGFloat = Metrics.menuPanelWidth, @ViewBuilder content: () -> Content) {
         self.style = style
+        self.width = width
         self.content = content()
     }
 
@@ -270,7 +272,7 @@ public struct MenuBarPanel<Content: View>: View {
         .theme { theme in
             if style == .plain { theme.groups = .plain }
         }
-        .frame(width: length(Metrics.menuPanelWidth))
+        .frame(width: length(width))
         .textRole(.rowMeta)
         .foregroundStyle(theme.palette.ink)
         .monospacedDigit()

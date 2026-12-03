@@ -5,6 +5,20 @@ extension EnvironmentValues {
     /// Closes the pop up this view sits in; outside one it does nothing.
     @Entry public var dismissPopUp: @MainActor () -> Void = {}
     @Entry var menuNavigator: MenuNavigator?
+    @Entry var popUpPlacement = PopUpPlacement()
+}
+
+/// Where a control's panel opens: `nil` sides are chosen by the room around the control.
+struct PopUpPlacement: Equatable {
+    var edge: VerticalEdge?
+    var alignment: HorizontalEdge?
+}
+
+extension View {
+    /// Opens the pop ups of the controls inside on the control's `edge`, with the panel's `alignment` edge on the control's, so `.bottom` and `.leading` open downward and to the trailing side. A `nil` keeps the default for that axis, and the panel still turns to the other side when the screen has no room on the chosen one.
+    public func popUpPlacement(edge: VerticalEdge? = nil, alignment: HorizontalEdge? = nil) -> some View {
+        environment(\.popUpPlacement, PopUpPlacement(edge: edge, alignment: alignment))
+    }
 }
 
 /// The row the keyboard is on in an open pop up. Rows enter themselves with their place on screen, so the arrow keys follow the order the person sees, and hovering a row moves the keyboard there too.
@@ -343,6 +357,7 @@ private struct ScrollIntoView: NSViewRepresentable {
 
     weak var anchor: NSView?
     private var panel: PopUpWindow?
+    private var placement = PopUpPlacement()
 
     isolated deinit { close() }
     private var presentation: PopUpPresentation?
@@ -356,6 +371,7 @@ private struct ScrollIntoView: NSViewRepresentable {
             return
         }
         guard let anchor, let window = anchor.window else { return }
+        placement = environment.popUpPlacement
         let animation: Animation? = environment.accessibilityReduceMotion ? nil : .spring(duration: environment.theme.motion.fold, bounce: 0)
         let presentation = PopUpPresentation(animation: animation)
         self.presentation = presentation
@@ -410,7 +426,7 @@ private struct ScrollIntoView: NSViewRepresentable {
         }
     }
 
-    /// Under the control when the panel fits inside the window there; in a window too small to hold it, such as a menu bar popover, under the control when the screen has room there; else on whichever side has more room, so a control at the window's foot opens upward. The panel's leading edge meets the control's, or the trailing edges meet when the panel would pass the window's side, and the panel stays inside the screen's visible frame, never over the menu bar.
+    /// On the placement's edge when the screen has room there. Without one: under the control when the panel fits inside the window there; in a window too small to hold it, such as a menu bar popover, under the control when the screen has room there; else on whichever side has more room, so a control at the window's foot opens upward. The panel's edge meets the control's on the placement's side; without one the leading edges meet, or the trailing edges when the panel would pass the window's side. The panel stays inside the screen's visible frame, never over the menu bar.
     private func origin(for size: CGSize, at control: CGRect, in window: NSWindow) -> CGPoint {
         let room = Self.shadowRoom
         let gap: CGFloat = 4
@@ -422,11 +438,23 @@ private struct ScrollIntoView: NSViewRepresentable {
         let screenAbove = visible.maxY - control.maxY
         let fitsInWindow = height + gap <= windowBelow || height + gap <= windowAbove
         let below =
-            fitsInWindow
-            ? height + gap <= windowBelow || windowBelow >= windowAbove
-            : height + gap <= screenBelow || screenBelow >= screenAbove
-        var origin = CGPoint(x: control.minX - room, y: below ? control.minY - gap - size.height + room : control.maxY + gap - room)
-        if origin.x + size.width - room > window.frame.maxX { origin.x = control.maxX - size.width + room }
+            switch placement.edge {
+            case .bottom: height + gap <= screenBelow || screenBelow >= screenAbove
+            case .top: !(height + gap <= screenAbove || screenAbove >= screenBelow)
+            case nil:
+                fitsInWindow
+                    ? height + gap <= windowBelow || windowBelow >= windowAbove
+                    : height + gap <= screenBelow || screenBelow >= screenAbove
+            }
+        let leading = control.minX - room
+        let trailing = control.maxX - size.width + room
+        let x =
+            switch placement.alignment {
+            case .leading: leading
+            case .trailing: trailing
+            case nil: leading + size.width - room > window.frame.maxX ? trailing : leading
+            }
+        var origin = CGPoint(x: x, y: below ? control.minY - gap - size.height + room : control.maxY + gap - room)
         origin.x = min(max(origin.x, visible.minX - room), visible.maxX - size.width + room)
         origin.y = min(max(origin.y, visible.minY - room), visible.maxY - size.height + room)
         return origin

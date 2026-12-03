@@ -17,7 +17,7 @@ public struct FlowSummary<Content: View>: View {
     }
 }
 
-private struct SummaryLayout: Layout {
+struct SummaryLayout: Layout {
     let spacing: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

@@ -99,11 +99,9 @@ struct MatchedLabel<ID: Hashable>: ViewModifier {
                     .matchedGeometryEffect(id: id, in: namespace, properties: .frame, anchor: anchor, isSource: isSource)
                     .fixedSize()
             } else {
-                ViewThatFits(in: .horizontal) {
-                    content.fixedSize()
-                    content.fixedSize(horizontal: false, vertical: true)
-                }
-                .matchedGeometryEffect(id: id, in: namespace, properties: .position, anchor: anchor, isSource: isSource)
+                content
+                    .fixedSize(horizontal: false, vertical: true)
+                    .matchedGeometryEffect(id: id, in: namespace, properties: .position, anchor: anchor, isSource: isSource)
             }
         }
         .transition(.opacity)

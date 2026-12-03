@@ -101,7 +101,13 @@ struct ControlsTests {
         let defaultSearch = CapsuleSearchField(prompt: "Find", text: .constant(""))
         let defaultChart = SampleChart(series: []) { _ in "" }
         #expect(try size(defaultSearch.theme(theme)).width == density.length(Metrics.searchWidth))
-        #expect(try size(defaultChart.frame(width: 240).theme(theme)).height == density.length(96))
+        let chartHeight: CGFloat =
+            switch density {
+            case .compact: 96
+            case .regular: 160
+            case .comfortable: 189
+            }
+        #expect(try size(defaultChart.frame(width: 240).theme(theme)).height == chartHeight)
     }
 
     @Test(arguments: Theme.Density.allCases)

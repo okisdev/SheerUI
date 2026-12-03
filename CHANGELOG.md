@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.7
+
+- charts are redrawn as one system: `ChartFrame` holds a title, the current value with its denominator, a detail line, a legend, and a fixed height plot that keeps its height while loading, empty, or failed; `.card` puts it on a soft card
+- `SampleChart` draws each series as one path in a canvas, with nice value ticks, time ticks that hold across months and daylight saving, a crosshair and tooltip, references, event markers, forecasts, `.area`, `.mirrored`, and `.mirroredStacked(below:)`; a 14 series by 2000 point chart renders in about 11 ms instead of about 580 ms
+- `SampleChart` without an explicit `height` uses the density’s chart height (96 pt for compact, 160 pt for regular, and 189 pt for comfortable)
+- `SampleChart.legendTable(columns:values:)` lists each series with value columns, and clicking a row hides or shows the series without rescaling the plot
+- `ChartPalette` has fixed light and dark hues, a sequential ramp, and `otherSlot` for the series that sums what a chart leaves out
+- charts on one page share a hover moment through `chartHoverScope()`, and dragging across a time chart selects a span through `chartBrushScope(onSelect:)`; each form has one hover region, so pages of charts scroll without hit testing every mark
+- add `TimeRangeControl` for preset and custom time ranges, and `TimeAxis` with `TimelineLane` and `TimelineLaneGroup` for one timeline per row of a list under a shared axis
+- add `StateStrip`, `SwimlaneTimeline`, `DotTimeline`, `HorizonRows`, `Sparkbar`, `WeekHeatmap`, `ActivityCalendar`, `Raincloud`, `Scatter`, `DivergingBars`, `Waffle`, `DonutChart`, and `RankedBars`
+- `Figure` has a key figure form with a denominator, a change badge whose tone follows the metric's polarity, and a full width sparkline with baseline and average guides; `Figures` spreads a short row across the full width
+- `CapacityBar` is thicker and `CapacityLegend` flows in up to four columns
+- chart accessibility is built when an assistive technology asks for it, with `AXChartDescriptor` for `SampleChart`, instead of formatting every point on every update
+- add `.pageInsertion()` and `.switching(_:)` transitions; a `TabbedPage` cross fades its tabs and slides the selection mark
+- add `popUpPlacement(edge:alignment:)` to choose the edge and alignment a control's pop up opens on
+- `MenuBarPanel` takes a `width`, and `Metrics.menuPanelWidth` is public
+- a matched label keeps its width while it moves between a row and a header
+
 ## 0.1.6
 
 - a pop up lines its edge up with the control that opened it, leading to leading or trailing to trailing, instead of lining its row text up with the control's text
