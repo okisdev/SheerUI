@@ -122,6 +122,33 @@ struct ChartSeriesPathTests {
         #expect(drawing === readings.drawing(in: scale))
     }
 
+    @Test func peakDotsUseEachVisibleSeriesMaximumAcrossRunsInTheDomain() throws {
+        let dates = (0...7).map(date)
+        let samples: [[Double?]] = [[100, 1, nil, 9, 9, 2, 1, 100], [0, 0, 3, 2, 1, nil, 0, 0], Array(repeating: nil, count: 8)]
+        let series = samples.map { ChartSeries(name: "Series", slot: 0, points: Array(zip(dates, $0))) }
+        let domain = date(1)...date(6)
+        func drawing(_ chart: SampleChart, hidden: Set<Int> = []) -> SampleChartDrawing {
+            let readings = chart.presentation.readings(hidden: hidden)
+            return readings.drawing(
+                in: SamplePlotScale(
+                    time: domain, values: readings.data.scale.domain, size: CGSize(width: 4, height: 120),
+                    lower: CGPoint(x: 0, y: 117), upper: CGPoint(x: 4, y: 3)))
+        }
+        let chart = SampleChart(series: series, mode: .mirroredStacked(below: [1]), domain: domain, peak: true) { String($0) }
+        let all = drawing(chart)
+        #expect(all.peaks.map(\.row.point.date) == [date(3), date(2)])
+        #expect(all.peaks.map(\.row.point.value) == [9, 3])
+        for peak in all.peaks {
+            let point = peak.row.point
+            #expect(peak.bounds.size == CGSize(width: 5, height: 5))
+            #expect(peak.center == CGPoint(x: all.scale.x(point.date), y: all.scale.y(point.end)))
+            #expect(all.peak(at: peak.center)?.row.point.date == point.date)
+            #expect(all.paths[peak.row.id].sampledY(at: peak.center.x, run: peak.row.run) == peak.center.y)
+        }
+        #expect(drawing(chart, hidden: [0]).peaks.map(\.row.id) == [1])
+        #expect(drawing(SampleChart(series: series, domain: domain) { String($0) }).peaks.isEmpty)
+    }
+
     @Test func gapsInsideOneBucketCannotJoinTwoRuns() {
         let samples = (0..<16).map { i in ChartPathSample(x: Double(i) / 4, start: 0, end: Double(i), value: Double(i), run: i / 4) }
         let path = ChartSeriesPath(samples: samples, width: 4, filled: true, radius: 1, y: { CGFloat($0) })

@@ -28,7 +28,7 @@ struct FiguresLayoutTests {
     @MainActor @Test(arguments: [CGFloat(160), 400])
     func keyFigurePlacesItsReadingOnOneBaselineAboveTheTrend(width: CGFloat) throws {
         var origins: [CGPoint] = []
-        let figure = Figure(label: "Rate", value: Text("42"), denominator: Text("/ 100"), change: 2, polarity: .higherIsBetter, trend: [1, 2])
+        let figure = Figure(label: "Rate", value: Text("42"), denominator: Text("100"), change: 2, polarity: .higherIsBetter, trend: [1, 2])
             .frame(width: width)
             .theme { $0.palette.kinds = [.red] }
             .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
@@ -43,17 +43,31 @@ struct FiguresLayoutTests {
                 }
             }
         let bitmap = NSBitmapImageRep(cgImage: try #require(ImageRenderer(content: figure).cgImage))
-        try #require(origins.count == 4)
-        let (label, badge, value, denominator) = (origins[0], origins[1], origins[2], origins[3])
+        try #require(origins.count == 5)
+        let (label, badge, value, slash, denominator) = (origins[0], origins[1], origins[2], origins[3], origins[4])
         #expect(abs(label.y - badge.y) <= 1)
         #expect(badge.x > width / 2)
         #expect(value.y > label.y)
         #expect(abs(value.y - denominator.y) <= 1)
-        #expect(denominator.x > value.x && value.x == label.x)
+        #expect(value.x == label.x && value.x < slash.x && slash.x < denominator.x)
         for (x, y) in [(1, bitmap.pixelsHigh - 2), (Int(width) - 2, bitmap.pixelsHigh - 39)] {
             let color = try #require(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
             #expect(color.redComponent > color.greenComponent + 0.5 && color.alphaComponent > 0.3)
         }
+    }
+
+    @MainActor @Test func figureSeparatesItsReadingDetailAndTrend() throws {
+        let label = Text("Rate")
+        let value = Text("42")
+        let detail = Text("Average")
+        func height(_ view: some View) throws -> CGFloat {
+            try #require(ImageRenderer(content: view.frame(width: 200)).nsImage).size.height
+        }
+        let textHeight = try height(label.textRole(.rowMeta)) + height(value.textRole(.figure))
+        let stacked = Figure(label: label, value: value, detail: detail, trend: [1, 2])
+        #expect(try height(stacked) == 20 + textHeight + 6 + 4 + height(detail.textRole(.rowMeta)) + 16 + 24)
+        let key = Figure(label: label, reading: .init(value: value), change: .nan, polarity: .neutral, trend: [1, 2])
+        #expect(try height(key) == textHeight + 6 + 16 + 40)
     }
 
     @MainActor @Test func sparklineFillsAWideFigure() throws {

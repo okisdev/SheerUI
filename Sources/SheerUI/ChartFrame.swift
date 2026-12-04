@@ -37,12 +37,55 @@ extension Theme.Density {
     var chartHeight: CGFloat { self == .compact ? 96 : length(160) }
 }
 
+public struct ChartReading: View {
+    let value: Text
+    let denominator: Text?
+    @Environment(\.theme) private var theme
+
+    public init(value: Text, denominator: Text? = nil) {
+        self.value = value
+        self.denominator = denominator
+    }
+
+    public var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Metrics.space4) {
+            value.textRole(.figure).foregroundStyle(theme.palette.ink)
+            if let denominator {
+                HStack(alignment: .firstTextBaseline, spacing: Metrics.space4) {
+                    Text(verbatim: "/")
+                    denominator
+                }
+                .textRole(.rowMeta)
+                .foregroundStyle(theme.palette.secondaryInk)
+            }
+        }
+        .monospacedDigit()
+        .lineLimit(1)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+public struct ChartFact {
+    let label: Text
+    let value: Text
+
+    public init(label: Text, value: Text) {
+        self.label = label
+        self.value = value
+    }
+
+    public init(label: LocalizedStringKey, value: Text) {
+        self.init(label: Text(label), value: value)
+    }
+}
+
 public struct ChartFrame<Content: View>: View {
-    private var style = Theme.GroupSurface.plain
-    private var showsValueRow = true
+    private let style: Theme.GroupSurface
+    private var reservesValueRow = false
     private let title: Text
     private let trailing: Text?
-    private let value: Text?
+    private let reading: ChartReading?
+    private let facts: [ChartFact]
     private let detail: Text?
     private let legend: ChartLegend?
     private let state: ChartFrameState
@@ -59,14 +102,8 @@ public struct ChartFrame<Content: View>: View {
         title: Text, value: Text? = nil, detail: Text? = nil, trailing: Text? = nil, legend: ChartLegend? = nil, state: ChartFrameState = .loaded,
         height: CGFloat? = nil, @ViewBuilder content: () -> Content
     ) {
-        self.title = title
-        self.value = value
-        self.detail = detail
-        self.trailing = trailing
-        self.legend = legend
-        self.state = state
-        self.height = height
-        self.content = content()
+        self.init(title: title, value: value, detail: detail, facts: [], trailing: trailing, legend: legend, state: state, height: height, content: content)
+        reservesValueRow = true
     }
 
     /// - Parameter height: The plot height. Pass the form's own height when it exceeds the density default.
@@ -83,8 +120,7 @@ public struct ChartFrame<Content: View>: View {
         title: Text, trailing: Text? = nil, legend: ChartLegend? = nil, state: ChartFrameState = .loaded,
         height: CGFloat? = nil, @ViewBuilder content: () -> Content
     ) {
-        self.init(title: title, value: nil as Text?, trailing: trailing, legend: legend, state: state, height: height, content: content)
-        showsValueRow = false
+        self.init(title: title, facts: [], trailing: trailing, legend: legend, state: state, height: height, content: content)
     }
 
     /// - Parameter height: The plot height. Pass the form's own height when it exceeds the density default.
@@ -112,8 +148,7 @@ public struct ChartFrame<Content: View>: View {
         title: LocalizedStringKey, trailing: Text? = nil, legend: ChartLegend? = nil, state: ChartFrameState = .loaded,
         height: CGFloat? = nil, @ViewBuilder content: () -> Content
     ) {
-        self.init(title: title, value: nil as Text?, trailing: trailing, legend: legend, state: state, height: height, content: content)
-        showsValueRow = false
+        self.init(title: title, facts: [], trailing: trailing, legend: legend, state: state, height: height, content: content)
     }
 
     /// - Parameter height: The plot height. Pass the form's own height when it exceeds the density default.
@@ -140,9 +175,9 @@ public struct ChartFrame<Content: View>: View {
         style: Theme.GroupSurface, title: Text, value: Text? = nil, detail: Text? = nil, trailing: Text? = nil, legend: ChartLegend? = nil,
         state: ChartFrameState = .loaded, height: CGFloat? = nil, @ViewBuilder content: () -> Content
     ) {
-        self.init(title: title, value: value, detail: detail, trailing: trailing, legend: legend, state: state, height: height, content: content)
-        self.style = style
-        showsValueRow = value != nil || detail != nil
+        self.init(
+            style: style, title: title, value: value, detail: detail, facts: [], trailing: trailing, legend: legend, state: state, height: height,
+            content: content)
     }
 
     public init(
@@ -173,45 +208,81 @@ public struct ChartFrame<Content: View>: View {
             style: style, title: Text(title), value: value, detail: detail, trailing: trailing, legend: legend, state: state, height: height, content: content)
     }
 
+    public init(
+        style: Theme.GroupSurface = .plain, title: Text, value: Text? = nil, reading: ChartReading? = nil, detail: Text? = nil, facts: [ChartFact] = [],
+        trailing: Text? = nil, legend: ChartLegend? = nil, state: ChartFrameState = .loaded, height: CGFloat? = nil, @ViewBuilder content: () -> Content
+    ) {
+        self.style = style
+        self.title = title
+        self.reading = reading ?? value.map { ChartReading(value: $0) }
+        self.detail = detail
+        self.facts = Array(facts.prefix(2))
+        self.trailing = trailing
+        self.legend = legend
+        self.state = state
+        self.height = height
+        self.content = content()
+    }
+
+    public init(
+        style: Theme.GroupSurface = .plain, title: LocalizedStringKey, value: Text? = nil, reading: ChartReading? = nil, detail: Text? = nil,
+        facts: [ChartFact] = [], trailing: Text? = nil, legend: ChartLegend? = nil, state: ChartFrameState = .loaded, height: CGFloat? = nil,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.init(
+            style: style, title: Text(title), value: value, reading: reading, detail: detail, facts: facts, trailing: trailing, legend: legend,
+            state: state, height: height, content: content)
+    }
+
     public var body: some View {
         let height = max(0, height ?? theme.density.chartHeight)
         let count = legend?.items.count ?? 0
         let hidden = selection ?? $hidden
         ChartHoverBinding { hover in
             VStack(alignment: .leading, spacing: 0) {
-                if style == .card {
-                    ViewThatFits(in: .horizontal) {
-                        cardRow(trailing: trailing)
-                        VStack(alignment: .leading, spacing: theme.density.length(Metrics.space2)) {
-                            cardRow(trailing: nil)
-                            trailing.textRole(.rowMeta).foregroundStyle(theme.palette.secondaryInk)
-                        }
-                    }
-                    .lineLimit(1)
-                } else {
-                    HStack(alignment: .firstTextBaseline) {
-                        title.textRole(.sectionLabel).layoutPriority(1)
-                        Spacer(minLength: theme.density.length(Metrics.space8))
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: Metrics.space8) {
+                        title.textRole(.sectionLabel)
+                        Spacer(minLength: 0)
                         trailing.textRole(.rowMeta).foregroundStyle(theme.palette.secondaryInk)
                     }
-                    .lineLimit(1)
-                }
-                if style == .plain, showsValueRow {
-                    HStack(alignment: .firstTextBaseline, spacing: value == nil || detail == nil ? 0 : theme.density.length(Metrics.space8)) {
-                        (value ?? Text(verbatim: " ")).textRole(.figure).monospacedDigit()
-                            .frame(width: value == nil ? 0 : nil)
-                            .accessibilityHidden(value == nil)
-                        (detail ?? Text(verbatim: " ")).textRole(.rowMeta).foregroundStyle(theme.palette.secondaryInk).monospacedDigit()
-                            .frame(width: detail == nil ? 0 : nil)
-                            .accessibilityHidden(detail == nil)
+                    VStack(alignment: .leading, spacing: Metrics.space4) {
+                        title.textRole(.sectionLabel)
+                        trailing.textRole(.rowMeta).foregroundStyle(theme.palette.secondaryInk)
                     }
+                }
+                .lineLimit(1)
+                if let reading {
+                    reading.padding(.top, Metrics.space6)
+                }
+                if !facts.isEmpty || detail != nil || (reservesValueRow && reading == nil) {
+                    ZStack(alignment: .leading) {
+                        if facts.isEmpty {
+                            detail.foregroundStyle(theme.palette.secondaryInk)
+                        } else {
+                            HStack(alignment: .firstTextBaseline, spacing: Metrics.space16) {
+                                ForEach(facts.indices, id: \.self) { index in
+                                    HStack(alignment: .firstTextBaseline, spacing: Metrics.space4) {
+                                        facts[index].label.foregroundStyle(theme.palette.secondaryInk)
+                                        facts[index].value.foregroundStyle(theme.palette.ink)
+                                    }
+                                    .accessibilityElement(children: .combine)
+                                }
+                            }
+                        }
+                        if reservesValueRow, reading == nil {
+                            Text(verbatim: " ").textRole(.figure).frame(width: 0).hidden()
+                        }
+                    }
+                    .textRole(.rowMeta)
+                    .monospacedDigit()
                     .lineLimit(1)
-                    .padding(.top, theme.density.length(Metrics.space6))
+                    .padding(.top, reading == nil ? Metrics.space6 : Metrics.space4)
                 }
                 if let legend {
                     legend
                         .environment(\.chartLegendSelection, hidden)
-                        .padding(.top, Metrics.space8)
+                        .padding(.top, Metrics.space16)
                 }
                 plot
                     .environment(\.chartLegendSelection, legend == nil ? selection : hidden)
@@ -232,21 +303,6 @@ public struct ChartFrame<Content: View>: View {
         }
         .onChange(of: count) { _, count in
             if legend != nil { hidden.wrappedValue = ChartLegend.validSelection(hidden.wrappedValue, count: count) }
-        }
-    }
-
-    private func cardRow(trailing: Text?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: theme.density.length(Metrics.space8)) {
-            title.textRole(.sectionLabel).layoutPriority(2)
-            Spacer(minLength: 0)
-            trailing.textRole(.rowMeta).foregroundStyle(theme.palette.secondaryInk).layoutPriority(1)
-            if value != nil || detail != nil {
-                VStack(alignment: .trailing, spacing: theme.density.length(Metrics.space2)) {
-                    value.textRole(.figure)
-                    detail.textRole(.rowMeta).foregroundStyle(theme.palette.secondaryInk).frame(idealWidth: 0)
-                }
-                .monospacedDigit()
-            }
         }
     }
 

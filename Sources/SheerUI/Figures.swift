@@ -100,7 +100,7 @@ public struct Figure: View {
 
     public init(label: Text, value: Text, detail: Text? = nil, warning: Bool = false, trend: [Double]?, slot: Int?, action: (() -> Void)? = nil) {
         content = FigureContent(
-            label: label, value: value, layout: .stacked(detail: detail, warning: warning),
+            label: label, layout: .stacked(value: value, detail: detail, warning: warning),
             sparkline: FigureSparkline(samples: trend ?? [], slot: slot, warning: warning))
         self.action = action
     }
@@ -113,9 +113,25 @@ public struct Figure: View {
         label: Text, value: Text, denominator: Text? = nil, change: Double, polarity: Polarity, trend: [Double], slot: Int = 0,
         changeLabel: Text? = nil, action: (() -> Void)? = nil
     ) {
+        self.init(
+            label: label, reading: ChartReading(value: value, denominator: denominator), change: change, polarity: polarity,
+            trend: trend, slot: slot, changeLabel: changeLabel, action: action)
+    }
+
+    public init(
+        label: LocalizedStringKey, reading: ChartReading, change: Double, polarity: Polarity, trend: [Double], slot: Int = 0,
+        changeLabel: Text? = nil, action: (() -> Void)? = nil
+    ) {
+        self.init(label: Text(label), reading: reading, change: change, polarity: polarity, trend: trend, slot: slot, changeLabel: changeLabel, action: action)
+    }
+
+    public init(
+        label: Text, reading: ChartReading, change: Double, polarity: Polarity, trend: [Double], slot: Int = 0,
+        changeLabel: Text? = nil, action: (() -> Void)? = nil
+    ) {
         let badge = changeLabel ?? Text(change, format: .number.precision(.significantDigits(1...3)).sign(strategy: .always(includingZero: false)))
         content = FigureContent(
-            label: label, value: value, layout: .key(denominator: denominator, change: change, badge: badge, polarity: polarity),
+            label: label, layout: .key(reading: reading, change: change, badge: badge, polarity: polarity),
             sparkline: FigureSparkline(samples: trend, slot: slot, warning: false, height: Metrics.space40))
         self.action = action
     }
@@ -179,51 +195,54 @@ extension Array where Element == TrendPoint {
 
 private struct FigureContent: View {
     enum Layout {
-        case stacked(detail: Text?, warning: Bool)
-        case key(denominator: Text?, change: Double, badge: Text, polarity: Figure.Polarity)
+        case stacked(value: Text, detail: Text?, warning: Bool)
+        case key(reading: ChartReading, change: Double, badge: Text, polarity: Figure.Polarity)
     }
 
     @Environment(\.theme) var theme
     let label: Text
-    let value: Text
     let layout: Layout
     let sparkline: FigureSparkline
 
     var body: some View {
         switch layout {
-        case .stacked(let detail, let warning):
-            VStack(alignment: .leading, spacing: theme.density.length(Metrics.space3)) {
-                label.textRole(.rowMeta).foregroundStyle(RowSecondaryInk())
-                figureValue.foregroundStyle(warning ? theme.palette.warning : theme.palette.ink)
-                sparkline.transaction { $0.animation = nil }
-                if let detail {
-                    detail.textRole(.rowMeta).foregroundStyle(RowSecondaryInk()).help(detail)
+        case .stacked(let value, let detail, let warning):
+            VStack(alignment: .leading, spacing: Metrics.space16) {
+                VStack(alignment: .leading, spacing: Metrics.space6) {
+                    label.textRole(.rowMeta).foregroundStyle(RowSecondaryInk())
+                    VStack(alignment: .leading, spacing: Metrics.space4) {
+                        value.textRole(.figure).monospacedDigit().contentTransition(.numericText())
+                            .foregroundStyle(warning ? theme.palette.warning : theme.palette.ink)
+                        if let detail {
+                            detail.textRole(.rowMeta).foregroundStyle(RowSecondaryInk()).help(detail)
+                        }
+                    }
                 }
+                sparkline.transaction { $0.animation = nil }
             }
             .lineLimit(1)
             .padding(theme.density.length(Metrics.space10))
             .frame(minWidth: theme.density.length(Metrics.figureWidth), maxWidth: .infinity, alignment: .topLeading)
             .contentShape(.rect(cornerRadius: theme.radius.row))
             .accessibilityElement(children: .combine)
-        case .key(let denominator, let change, let badge, let polarity):
-            VStack(alignment: .leading, spacing: theme.density.length(Metrics.space6)) {
-                HStack(alignment: .firstTextBaseline) {
-                    label.foregroundStyle(theme.palette.secondaryInk)
-                    Spacer(minLength: theme.density.length(Metrics.space4))
-                    if change.isFinite {
-                        let tone = polarity.tone(for: change, in: theme.palette)
-                        badge.monospacedDigit()
-                            .foregroundStyle(tone)
-                            .padding(.horizontal, theme.density.length(Metrics.space6))
-                            .padding(.vertical, theme.density.length(Metrics.space2))
-                            .background(tone.opacity(0.12), in: .rect(cornerRadius: theme.radius.badge))
-                            .layoutPriority(1)
+        case .key(let reading, let change, let badge, let polarity):
+            VStack(alignment: .leading, spacing: Metrics.space16) {
+                VStack(alignment: .leading, spacing: Metrics.space6) {
+                    HStack(alignment: .firstTextBaseline) {
+                        label.foregroundStyle(theme.palette.secondaryInk)
+                        Spacer(minLength: theme.density.length(Metrics.space4))
+                        if change.isFinite {
+                            let tone = polarity.tone(for: change, in: theme.palette)
+                            badge.monospacedDigit()
+                                .foregroundStyle(tone)
+                                .padding(.horizontal, theme.density.length(Metrics.space6))
+                                .padding(.vertical, theme.density.length(Metrics.space2))
+                                .background(tone.opacity(0.12), in: .rect(cornerRadius: theme.radius.badge))
+                                .layoutPriority(1)
+                        }
                     }
-                }
-                .textRole(.rowMeta)
-                HStack(alignment: .firstTextBaseline, spacing: theme.density.length(Metrics.space4)) {
-                    figureValue.foregroundStyle(theme.palette.ink)
-                    denominator.textRole(.rowMeta).monospacedDigit().foregroundStyle(theme.palette.secondaryInk)
+                    .textRole(.rowMeta)
+                    reading.contentTransition(.numericText())
                 }
                 sparkline.transaction { $0.animation = nil }
             }
@@ -231,10 +250,6 @@ private struct FigureContent: View {
             .contentShape(.rect)
             .accessibilityElement(children: .combine)
         }
-    }
-
-    private var figureValue: some View {
-        value.textRole(.figure).monospacedDigit().contentTransition(.numericText())
     }
 }
 

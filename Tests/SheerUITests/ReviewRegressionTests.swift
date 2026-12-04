@@ -181,6 +181,45 @@ struct ReviewRegressionTests {
         ) { lane.tooltip(at: CGPoint(x: $0, y: 7), time: scale, timeZone: .gmt) }
     }
 
+    @Test(arguments: [false, true])
+    func hoveringThePeakDotShowsItsExactTimeAndValue(staleHover: Bool) throws {
+        func date(_ seconds: Int) -> Date { Date(timeIntervalSinceReferenceDate: Double(seconds)) }
+        let dates = [0, 500, 501, 502, 1000].map(date)
+        let chart = SampleChart(
+            series: [.init(name: "Measured", slot: 0, points: Array(zip(dates, [1.0, 9, 2, 3, 1])))],
+            mode: .line, height: 120, peak: true
+        ) { "\(Int($0)) GB" }
+        let pointer = ChartPointerLocation()
+        let hover = HoverModel()
+        let moment = Binding {
+            hover.moment
+        } set: { value in
+            if staleHover, let source = value.source {
+                hover.moment = ChartHover(date: date(501), source: source)
+            } else {
+                hover.moment = value
+            }
+        }
+        let content = chart.environment(\.chartHover, moment).environment(pointer)
+        let host = NSHostingView(rootView: content)
+        let window = try hoverWindow(hosting: host, size: CGSize(width: 300, height: 120))
+        defer { window.close() }
+        let drawing = try #require(chart.presentation.readings(hidden: []).drawing)
+        let peak = try #require(drawing.peaks.first)
+        let x = drawing.scale.x(date(501))
+        pointer.point = CGPoint(x: x, y: peak.center.y)
+        func tooltip(in view: NSView) -> SampleChartTooltip? {
+            if let anchor = view as? ChartTooltip<SampleChartTooltip>.Anchor { return anchor.card?.view.content }
+            return view.subviews.lazy.compactMap { tooltip(in: $0) }.first
+        }
+        try #require(layoutUntil(host) { hover.moment.date == date(staleHover ? 501 : 500) && tooltip(in: host)?.peak != nil })
+        let card = try #require(tooltip(in: host))
+        let row = try #require(card.peak)
+        #expect(card.date == date(500) && card.format(row.point.value) == "9 GB")
+        pointer.point = CGPoint(x: x, y: peak.center.y + 10)
+        #expect(layoutUntil(host) { hover.moment.date == date(501) && tooltip(in: host)?.peak == nil })
+    }
+
     @Test func groupedTimelineLanesMountOneRegionAndOnlyReadThePointedLane() throws {
         let start = Date(timeIntervalSinceReferenceDate: 0)
         let domain = start...start.addingTimeInterval(400)
@@ -643,7 +682,7 @@ struct ReviewRegressionTests {
             #expect(accessibilityButton(label, in: view)?.accessibilityPerformPress?() == true)
         }
         func openEditor() throws -> NSWindow {
-            try press("Custom", in: host)
+            try press("Week", in: host)
             return try #require(window.childWindows?.last { !$0.ignoresMouseEvents })
         }
         func key(_ characters: String, code: UInt16, in panel: NSWindow) throws {
@@ -654,7 +693,10 @@ struct ReviewRegressionTests {
                     keyCode: code))
             #expect(panel.performKeyEquivalent(with: event))
         }
-        try key("\u{1b}", code: 53, in: openEditor())
+        let cancelled = try openEditor()
+        #expect(accessibilityButton("Reset", in: host) == nil)
+        #expect(accessibilityButton("Day", in: host) == nil)
+        try key("\u{1b}", code: 53, in: cancelled)
         #expect(model.selection == .preset(2))
         let editor = try openEditor()
         let content = try #require(editor.contentView)
@@ -676,6 +718,140 @@ struct ReviewRegressionTests {
         #expect(start == customStart && end <= .now)
         try press("Reset", in: host)
         #expect(model.selection == .preset(2))
+        #expect(layoutUntil(host) { accessibilityButton("Week", in: host) != nil && accessibilityButton("Reset", in: host) == nil })
+    }
+
+    @Test func menuRowsReleaseArrowAndReturnKeysWhenTheEditorTakesOver() throws {
+        let navigator = MenuNavigator()
+        var selections = 0
+        func menu(_ acceptsKeys: Bool) -> some View {
+            MenuItem(Text(verbatim: "Preset")) { selections += 1 }
+                .menuRowsAcceptKeys(acceptsKeys)
+                .environment(\.menuNavigator, navigator)
+        }
+        let host = NSHostingView(rootView: menu(true))
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.setContentSize(host.fittingSize)
+        try #require(layoutUntil(host) { navigator.move(1) })
+        try #require(navigator.highlighted != nil)
+
+        host.rootView = menu(false)
+        try #require(layoutUntil(host) { navigator.highlighted == nil })
+        #expect(!navigator.move(1))
+        #expect(!navigator.move(-1))
+        #expect(!navigator.activate())
+        #expect(selections == 0)
+
+        host.rootView = menu(true)
+        try #require(layoutUntil(host) { navigator.move(-1) })
+        #expect(navigator.activate())
+        #expect(selections == 1)
+    }
+
+    @Test func midnightEndLeavesTheFollowingCalendarDayUnselected() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let locale = Locale(identifier: "en_US")
+        let today = try #require(calendar.date(from: DateComponents(year: 2026, month: 3, day: 9, hour: 12)))
+        let yesterday = TimeRangeShortcut.yesterday.draft(now: today, calendar: calendar)
+        let content = MonthCalendar(range: yesterday.start...yesterday.end) { _ in }
+            .environment(\.calendar, calendar)
+            .environment(\.timeZone, .gmt)
+            .environment(\.locale, locale)
+            .environment(\.accessibilityEnabled, true)
+        let host = NSHostingView(rootView: content)
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.setContentSize(host.fittingSize)
+        let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: .gmt).weekday(.wide).month(.wide).day()
+        let previous = style.format(yesterday.start)
+        let following = style.format(yesterday.end)
+        try #require(layoutUntil(host) { accessibilityButton(following, in: host) != nil })
+        let first = try #require(accessibilityButton(previous, in: host))
+        let next = try #require(accessibilityButton(following, in: host))
+        #expect(first.isAccessibilitySelected?() == true)
+        #expect(next.isAccessibilitySelected?() != true)
+    }
+
+    @Test(arguments: [6, 20])
+    func timeRangePanelOffersCalendarDaysFieldsAndPresets(presetCount: Int) throws {
+        let model = RangeModel()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let locale = Locale(identifier: "en_US")
+        func date(_ month: Int, _ day: Int, _ hour: Int = 0) throws -> Date {
+            try #require(calendar.date(from: DateComponents(year: 2020, month: month, day: day, hour: hour)))
+        }
+        model.selection = .custom(start: try date(10, 1, 11), end: try date(10, 2, 15))
+        var dismissals = 0
+        let presets = (1...presetCount).map { (id: $0, title: Text(verbatim: "\($0) h")) }
+        let panel = TimeRangePanel(presets: presets, selection: Bindable(model).selection)
+            .environment(\.locale, locale)
+            .environment(\.calendar, calendar)
+            .environment(\.timeZone, .gmt)
+            .environment(\.dismissPopUp) { dismissals += 1 }
+            .environment(\.accessibilityEnabled, true)
+        let host = NSHostingView(rootView: panel)
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.setContentSize(host.fittingSize)
+        window.orderBack(nil)
+        func button(_ title: String) throws -> AnyObject {
+            try #require(layoutUntil(host) { accessibilityButton(title, in: host) != nil }, "Expected \(title)")
+            return try #require(accessibilityButton(title, in: host))
+        }
+        func pressDay(_ day: Date) throws {
+            let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: .gmt).weekday(.wide).month(.wide).day()
+            #expect(try button(style.format(day)).accessibilityPerformPress?() == true)
+        }
+        let presetFrame = try #require(try button("1 h").accessibilityFrame?())
+        let applyFrame = try #require(try button("Apply").accessibilityFrame?())
+        #expect(presetFrame.maxX < applyFrame.minX)
+        if presetCount == 20 {
+            func scrollView(in view: NSView) -> NSScrollView? {
+                (view as? NSScrollView) ?? view.subviews.lazy.compactMap { scrollView(in: $0) }.first
+            }
+            let scroll = try #require(scrollView(in: host))
+            let document = try #require(scroll.documentView)
+            let visible = scroll.documentVisibleRect
+            #expect(abs(visible.height - host.bounds.height) <= 1)
+            #expect(document.bounds.height > visible.height)
+            scroll.contentView.scroll(to: CGPoint(x: visible.minX, y: visible.minY + 20))
+            #expect(scroll.documentVisibleRect.minY > visible.minY)
+        }
+        for title in ["Start", "End"] {
+            let group = try #require(accessibilityElement(in: host) { $0.accessibilityLabel?() == title })
+            #expect(accessibilityElement(in: group) { $0.accessibilityRole?()?.rawValue == "AXDateTimeArea" } != nil)
+        }
+
+        try pressDay(date(10, 30))
+        #expect(try button("Next Month").accessibilityPerformPress?() == true)
+        try pressDay(date(11, 2))
+        #expect(dismissals == 0)
+        #expect(try button("Apply").accessibilityPerformPress?() == true)
+        #expect(try model.selection == .custom(start: date(10, 30, 11), end: date(11, 2, 15)))
+        #expect(dismissals == 1)
+
+        #expect(try button("1 h").accessibilityPerformPress?() == true)
+        #expect(model.selection == .preset(1))
+        #expect(try button("Yesterday").accessibilityPerformPress?() == true)
+        let yesterday = TimeRangeShortcut.yesterday.draft(calendar: calendar)
+        #expect(model.selection == .custom(start: yesterday.start, end: yesterday.end))
+        #expect(dismissals == 3)
+
+        let before = Date.now
+        #expect(try button("Today").accessibilityPerformPress?() == true)
+        guard case .custom(let start, let end) = model.selection else {
+            Issue.record("Expected Today to apply a custom range")
+            return
+        }
+        #expect((before...Date.now).contains(end))
+        #expect(start == calendar.startOfDay(for: end))
+        #expect(dismissals == 4)
     }
 
     @Test func chartFormCapacityMarksUpdateImmediatelyInsideAnAnimatedParent() throws {
@@ -1448,6 +1624,8 @@ struct ReviewRegressionTests {
 }
 
 @Observable private final class LegendSelection { var hidden: Set<Int> = [] }
+
+@Observable private final class HoverModel { var moment = ChartHover() }
 
 private struct HiddenSeriesProbe: View {
     @Environment(\.chartHiddenSeries) var hidden

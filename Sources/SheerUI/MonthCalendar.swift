@@ -2,20 +2,48 @@ import SwiftUI
 
 /// A month of days to pick one from, paged by month: the chosen day is filled with the accent, today is set in it, and days before `minimum` cannot be chosen. Choosing a day keeps the selection's time of day.
 public struct MonthCalendar: View {
-    @Binding private var selection: Date
+    private enum Selection {
+        case day(Binding<Date>)
+        case range(ClosedRange<Date>, (Date) -> Void)
+
+        var dates: ClosedRange<Date> {
+            switch self {
+            case .day(let binding):
+                let date = binding.wrappedValue
+                return date...date
+            case .range(let dates, _): return dates
+            }
+        }
+    }
+
+    private let selection: Selection
     private let minimum: Date?
-    @State private var month: Date
+    @State private var pagedMonth: Date?
     @Environment(\.theme) private var theme
     @Environment(\.calendar) private var calendar
 
     public init(selection: Binding<Date>, minimum: Date? = nil) {
-        _selection = selection
+        self.selection = .day(selection)
         self.minimum = minimum
-        _month = State(initialValue: Calendar.current.dateInterval(of: .month, for: selection.wrappedValue)?.start ?? selection.wrappedValue)
+    }
+
+    init(range: ClosedRange<Date>, choose: @escaping (Date) -> Void) {
+        selection = .range(range, choose)
+        minimum = nil
+    }
+
+    private var month: Date {
+        let date = pagedMonth ?? selection.dates.lowerBound
+        return calendar.dateInterval(of: .month, for: date)?.start ?? date
     }
 
     public var body: some View {
         let cell = theme.density.length(30)
+        let dates = selection.dates
+        let first = calendar.startOfDay(for: dates.lowerBound)
+        let end = dates.upperBound
+        let endDay = calendar.startOfDay(for: end)
+        let last = first < endDay && end == endDay ? calendar.startOfDay(for: end.addingTimeInterval(-1)) : endDay
         VStack(spacing: theme.density.length(6)) {
             HStack {
                 Text(month, format: .dateTime.month(.wide).year()).textRole(.sectionLabel)
@@ -29,7 +57,7 @@ public struct MonthCalendar: View {
             Grid(horizontalSpacing: 2, verticalSpacing: 2) {
                 GridRow {
                     ForEach(Array(weekdays.enumerated()), id: \.offset) { _, symbol in
-                        Text(symbol).textRole(.caption).foregroundStyle(theme.palette.tertiaryInk).frame(width: cell)
+                        Text(symbol).textRole(.caption).foregroundStyle(theme.palette.tertiaryInk).frame(width: cell).accessibilityHidden(true)
                     }
                 }
                 ForEach(weeks, id: \.self) { week in
@@ -37,8 +65,11 @@ public struct MonthCalendar: View {
                         ForEach(week.indices, id: \.self) { index in
                             let day = week[index]
                             if let day {
+                                let dayStart = calendar.startOfDay(for: day)
                                 DayCell(
-                                    day: day, size: cell, selected: calendar.isDate(day, inSameDayAs: selection), today: calendar.isDateInToday(day),
+                                    day: day, size: cell,
+                                    selected: dayStart == first || dayStart == last,
+                                    inRange: first < dayStart && dayStart < last, today: calendar.isDateInToday(day),
                                     enabled: minimum.map { calendar.startOfDay(for: $0) <= day } ?? true
                                 ) { choose(day) }
                             } else {
@@ -69,12 +100,14 @@ public struct MonthCalendar: View {
     }
 
     private func page(_ step: Int) {
-        if let next = calendar.date(byAdding: .month, value: step, to: month) { month = next }
+        if let next = calendar.date(byAdding: .month, value: step, to: month) { pagedMonth = next }
     }
 
     private func choose(_ day: Date) {
-        let time = calendar.dateComponents([.hour, .minute], from: selection)
-        selection = calendar.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: 0, of: day) ?? day
+        switch selection {
+        case .day(let date): date.wrappedValue = calendar.placingTime(of: date.wrappedValue, on: day)
+        case .range(_, let choose): choose(day)
+        }
     }
 }
 
@@ -82,6 +115,7 @@ private struct DayCell: View {
     let day: Date
     let size: CGFloat
     let selected: Bool
+    let inRange: Bool
     let today: Bool
     let enabled: Bool
     let action: () -> Void
@@ -103,6 +137,8 @@ private struct DayCell: View {
                 .background {
                     if selected {
                         Circle().fill(theme.palette.accentStyle)
+                    } else if inRange {
+                        RoundedRectangle(cornerRadius: theme.radius.row).fill(theme.palette.accentStyle.opacity(0.15))
                     } else if hovering && enabled {
                         Circle().fill(theme.palette.hover)
                     }
@@ -113,6 +149,13 @@ private struct DayCell: View {
         .disabled(!enabled)
         .onHover { hovering = $0 }
         .accessibilityLabel(Text(day, format: .dateTime.weekday(.wide).month(.wide).day()))
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityAddTraits(selected || inRange ? .isSelected : [])
+    }
+}
+
+extension Calendar {
+    func placingTime(of time: Date, on day: Date) -> Date {
+        let clock = dateComponents([.hour, .minute], from: time)
+        return date(bySettingHour: clock.hour ?? 0, minute: clock.minute ?? 0, second: 0, of: day) ?? day
     }
 }
