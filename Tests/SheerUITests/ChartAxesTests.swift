@@ -19,6 +19,32 @@ struct ChartAxesTests {
         let limit = Double.greatestFiniteMagnitude
         let extremes = ChartAxes.valueTicks(in: -limit...limit)
         #expect(extremes.count == 3 && extremes.allSatisfy(\.isFinite))
+        #expect(ChartAxes.valueTicks(in: 0...17_179_869_184, valueScale: .decimal) == [0, 5e9, 1e10])
+    }
+
+    @Test(arguments: [
+        (1_024, 1_024, [0, 256, 512, 768, 1_024]),
+        (700, 1_048_576, [0, 128, 256, 384, 512, 640]),
+        (768, 1_048_576, [0, 256, 512, 768]),
+        (5, 1_073_741_824, [0, 1, 2, 3, 4, 5]),
+        (6, 1_073_741_824, [0, 2, 4, 6]),
+        (16, 1_073_741_824, [0, 4, 8, 12, 16]),
+        (100, 1_073_741_824, [0, 32, 64, 96]),
+        (20, 1_073_741_824, [0, 4, 8, 12, 16, 20])
+    ])
+    func binaryValueTicksUsePowerOfTwoSteps(span: Int, unit: Int, expected: [Int]) {
+        #expect(ChartAxes.valueTicks(in: 0...Double(span * unit), valueScale: .binary) == expected.map { Double($0 * unit) })
+    }
+
+    @Test func binaryValueTicksStayWithinFractionalAndMirroredDomains() {
+        #expect(ChartAxes.valueTicks(in: 0.1...3.9, valueScale: .binary) == [1, 2, 3])
+        #expect(ChartAxes.valueTicks(in: 0.5...6.5, valueScale: .binary) == [1, 2, 3, 4, 5, 6])
+        #expect(ChartAxes.valueTicks(in: -1.25...0.25, valueScale: .binary) == [-1, 0])
+        #expect(ChartAxes.valueTicks(in: 0.1...0.9, valueScale: .binary).isEmpty)
+        #expect(ChartAxes.valueTicks(in: 2...2, valueScale: .binary) == [2])
+        let limit = Double.greatestFiniteMagnitude
+        let ticks = ChartAxes.valueTicks(in: -limit...limit, valueScale: .binary)
+        #expect(ticks.count >= 3 && ticks.allSatisfy(\.isFinite))
     }
 
     @Test func recordingAndReferencesShareTheSpaceAboveThePlot() {

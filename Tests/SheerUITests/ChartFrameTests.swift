@@ -289,35 +289,136 @@ struct ChartFrameTests {
         #expect(sizes[0].width == width)
     }
 
+    @MainActor @Test(arguments: [LayoutDirection.leftToRight, .rightToLeft])
+    func topValueTickLabelStaysInsideThePlot(direction: LayoutDirection) throws {
+        let height: CGFloat = 160
+        let chart = SampleChart(
+            series: [], ceiling: 16 * 1_073_741_824, markers: [.init(date: date(0), name: "Event")], height: height, valueScale: .binary
+        ) { value in
+            "\(Int(value / 1_073_741_824)) GB"
+        }
+        func inkRows(_ view: some View) throws -> [CGFloat] {
+            let renderer = ImageRenderer(content: view.environment(\.displayScale, 1))
+            renderer.scale = 1
+            let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+            return (0..<bitmap.pixelsHigh).filter { y in
+                (0..<bitmap.pixelsWide).contains { x in
+                    (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.15
+                }
+            }.map { CGFloat($0) / renderer.scale }
+        }
+        let rows = try inkRows(chart.frame(width: 240).environment(\.layoutDirection, direction))
+        let top = try #require(rows.first)
+        let topLabel = rows.prefix { $0 < top + 15 }
+        let reference = try inkRows(Text(verbatim: "16 GB").textRole(.rowMeta).monospacedDigit())
+        let lastRow = try #require(topLabel.last)
+        #expect(top >= 1 && lastRow < height)
+        #expect(abs(topLabel.count - reference.count) <= 1, "Rendered rows: \(rows)")
+    }
+
     @MainActor @Test(arguments: [CGFloat(160), 400])
     func cardAlignsItsHeaderAndInsetsThePlot(width: CGFloat) throws {
+        var plot = CGRect.null
         var lines: [CGRect] = []
-        let card = ChartFrame(style: .card, title: "History", value: "42", detail: "Latest", height: 32) { Color.red }
-            .frame(width: width)
-            .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
-                GeometryReader { geometry in
-                    let _ =
-                        lines = layouts.compactMap { text in
-                            let origin = geometry[text.origin]
-                            return text.layout.first?.typographicBounds.rect.offsetBy(dx: origin.x, dy: origin.y)
-                        }
-                    Color.clear
-                }
+        let card = ChartFrame(style: .card, title: "History", value: "42", detail: "Latest", height: 32) {
+            GeometryReader { geometry in
+                let _ = plot = geometry.frame(in: .named("card"))
+                Color.clear
             }
-        let pixels = NSBitmapImageRep(cgImage: try #require(ImageRenderer(content: card).cgImage))
+        }
+        .frame(width: width)
+        .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
+            GeometryReader { geometry in
+                let _ =
+                    lines = layouts.compactMap { text in
+                        let origin = geometry[text.origin]
+                        return text.layout.first?.typographicBounds.rect.offsetBy(dx: origin.x, dy: origin.y)
+                    }
+                Color.clear
+            }
+        }
+        .coordinateSpace(.named("card"))
+        let size = try #require(ImageRenderer(content: card).nsImage).size
         try #require(lines.count == 3)
         let (title, value, detail) = (lines[0], lines[1], lines[2])
-        #expect(abs(title.minX - 20) <= 1)
-        #expect(title.minY < value.maxY && title.maxY > value.minY)
-        #expect(value.minX > title.maxX && detail.minY >= value.maxY - 1)
-        #expect(abs(value.maxX - width + 20) <= 1 && abs(detail.maxX - value.maxX) <= 1)
-        func isPlot(x: Int, y: Int) -> Bool {
-            guard let color = pixels.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return false }
-            return color.redComponent > color.greenComponent + 0.5 && color.alphaComponent > 0.9
+        #expect(lines.allSatisfy { abs($0.minX - 20) <= 1 })
+        #expect(abs(value.minY - title.maxY - 6) <= 1)
+        #expect(abs(detail.minY - value.maxY - 4) <= 1)
+        #expect(abs(plot.minY - detail.maxY - 16) <= 1)
+        #expect(plot == CGRect(x: 20, y: size.height - 52, width: width - 40, height: 32))
+    }
+
+    @MainActor @Test(arguments: [Theme.GroupSurface.plain, .card])
+    func structuredHeaderShowsTwoFactsOnOneLine(style: Theme.GroupSurface) throws {
+        enum Field: TextAttribute { case title, value, avg, avgValue, max, maxValue, extra }
+        var frames: [Field: CGRect] = [:]
+        var plotTop: CGFloat = 0
+        let frame = ChartFrame(
+            style: style, title: Text("Memory").customAttribute(Field.title), value: Text("Legacy").customAttribute(Field.extra),
+            reading: .init(value: Text("4.77 GB").customAttribute(Field.value), denominator: Text("16 GB")),
+            detail: Text("Detail").customAttribute(Field.extra),
+            facts: [
+                .init(label: Text("avg").customAttribute(Field.avg), value: Text("1.0 GB").customAttribute(Field.avgValue)),
+                .init(label: Text("max").customAttribute(Field.max), value: Text("4.3 GB").customAttribute(Field.maxValue)),
+                .init(label: Text("Other").customAttribute(Field.extra), value: Text("0"))
+            ], height: 32
+        ) {
+            GeometryReader { geometry in
+                let _ = plotTop = geometry.frame(in: .named("frame")).minY
+                Color.clear
+            }
         }
-        let bottom = pixels.pixelsHigh - 20
-        #expect((0..<pixels.pixelsHigh).filter { isPlot(x: Int(width / 2), y: $0) } == Array((bottom - 32)..<bottom))
-        #expect((0..<Int(width)).filter { isPlot(x: $0, y: bottom - 1) } == Array(20..<(Int(width) - 20)))
+        .frame(width: 300)
+        .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
+            GeometryReader { geometry in
+                let _ =
+                    frames = layouts.reduce(into: [:]) { found, text in
+                        guard let line = text.layout.first, let field = line.first?[Field.self] else { return }
+                        let origin = geometry[text.origin]
+                        found[field] = line.typographicBounds.rect.offsetBy(dx: origin.x, dy: origin.y)
+                    }
+                Color.clear
+            }
+        }
+        .coordinateSpace(.named("frame"))
+        _ = try #require(ImageRenderer(content: frame).nsImage)
+        let title = try #require(frames[.title])
+        let value = try #require(frames[.value])
+        let avg = try #require(frames[.avg])
+        let avgValue = try #require(frames[.avgValue])
+        let max = try #require(frames[.max])
+        let maxValue = try #require(frames[.maxValue])
+        #expect(frames[.extra] == nil)
+        #expect(abs(value.minY - title.maxY - 6) <= 1)
+        #expect(abs(avg.minY - value.maxY - 4) <= 1)
+        #expect([avgValue, max, maxValue].allSatisfy { $0.minY == avg.minY })
+        #expect(abs(max.minX - avgValue.maxX - 16) <= 1)
+        #expect(abs(plotTop - avg.maxY - 16) <= 1)
+    }
+
+    @MainActor @Test(arguments: [false, true])
+    func readingRendersASlashAndDenominatorInSecondaryInk(hasDenominator: Bool) throws {
+        let value = Text(verbatim: "4.77 GB")
+        let denominator = Text(verbatim: "16 GB")
+        let reading = ChartReading(value: value, denominator: hasDenominator ? denominator : nil)
+        let reference = HStack(alignment: .firstTextBaseline, spacing: 4) {
+            value.textRole(.figure).foregroundStyle(Color.blue)
+            if hasDenominator {
+                Text(verbatim: "/").textRole(.rowMeta).foregroundStyle(Color.red)
+                denominator.textRole(.rowMeta).foregroundStyle(Color.red)
+            }
+        }
+        .monospacedDigit()
+        func render(_ view: some View) throws -> Data {
+            let image = try #require(ImageRenderer(content: view).cgImage)
+            return try #require(image.dataProvider?.data as Data?)
+        }
+        #expect(
+            try render(
+                reading.theme {
+                    $0.palette.ink = .blue
+                    $0.palette.secondaryInk = .red
+                }) == render(reference))
     }
 
     @MainActor @Test func cardPreservesTheTitleAndMovesTrailingBelowWhenItCannotFit() throws {

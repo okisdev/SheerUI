@@ -23,11 +23,11 @@ struct ChartSeriesPath {
     private(set) var area = Path()
     private(set) var dots = Path()
 
-    init(samples: [ChartPathSample], width: CGFloat, filled: Bool, stepped: Bool = false, radius: CGFloat, y: (Double) -> CGFloat) {
+    init(samples: [ChartPathSample], width: CGFloat, filled: Bool, stepped: Bool = false, radius: CGFloat, peakIndex: Int? = nil, y: (Double) -> CGFloat) {
         self.width = width
         capacity = Int(max(0, width / 2))
         guard capacity > 0, !samples.isEmpty else { return }
-        let vertices = reduced(samples)
+        let vertices = reduced(samples, peakIndex: peakIndex)
         var first = 0
         while first < vertices.count {
             var end = first + 1
@@ -69,11 +69,12 @@ struct ChartSeriesPath {
         sampledCurves[run]?.y(at: x)
     }
 
-    private mutating func reduced(_ samples: [ChartPathSample]) -> [ChartPathSample] {
+    private mutating func reduced(_ samples: [ChartPathSample], peakIndex: Int?) -> [ChartPathSample] {
         var result: [ChartPathSample] = []
         result.reserveCapacity(min(capacity, samples.count))
         var i = 0
         while i < samples.count {
+            let start = i
             let column = column(at: samples[i].x)
             var best = samples[i]
             var bestCount = 0
@@ -101,7 +102,18 @@ struct ChartSeriesPath {
                     best = mean
                 }
             } while i < samples.count && self.column(at: samples[i].x) == column
-            result.append(best)
+            guard let peakIndex, (start..<i).contains(peakIndex) else {
+                result.append(best)
+                continue
+            }
+            let peak = samples[peakIndex]
+            if peak.x == best.x, peak.run == best.run {
+                result.append(peak)
+            } else {
+                let increasing = samples[start].x <= samples[i - 1].x
+                let peakFirst = peak.run == best.run ? (increasing ? peak.x < best.x : peak.x > best.x) : peak.run < best.run
+                result.append(contentsOf: peakFirst ? [peak, best] : [best, peak])
+            }
         }
         return result
     }

@@ -82,7 +82,7 @@ struct SampleChartAccessibility: AXChartDescriptorRepresentable {
         return AXNumericDataAxisDescriptor(
             title: String(localized: LocalizedStringResource("Value", locale: environment.locale, bundle: .module)),
             range: min(0, domain.lowerBound)...max(peak, domain.upperBound),
-            gridlinePositions: ChartAxes.valueTicks(in: domain),
+            gridlinePositions: data.valueTicks,
             valueDescriptionProvider: data.format)
     }
 

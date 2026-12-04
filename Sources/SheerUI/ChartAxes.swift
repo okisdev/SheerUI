@@ -1,11 +1,17 @@
 import Foundation
 
+public enum ChartValueScale: Sendable, Hashable {
+    case decimal
+    case binary
+}
+
 enum ChartAxes {
     static func valueLabel(_ value: Double, format: (Double) -> String) -> String {
         value == 0 ? "0" : format(value)
     }
 
-    static func valueTicks(in domain: ClosedRange<Double>) -> [Double] {
+    static func valueTicks(in domain: ClosedRange<Double>, valueScale: ChartValueScale = .decimal) -> [Double] {
+        if valueScale == .binary { return binaryValueTicks(in: domain) }
         let low = domain.lowerBound
         let high = domain.upperBound
         let half = high / 2 - low / 2
@@ -21,6 +27,24 @@ enum ChartAxes {
             return [middle - 1, middle, middle + 1].map { $0 * step }
         }
         return [low, low / 2 + high / 2, high]
+    }
+
+    private static func binaryValueTicks(in domain: ClosedRange<Double>) -> [Double] {
+        let low = domain.lowerBound
+        let high = domain.upperBound
+        guard low.isFinite, high.isFinite else { return [] }
+
+        let half = high / 2 - low / 2
+        let target = max(1, half / 2)
+        var step = Double(sign: .plus, exponent: target.exponent, significand: 1)
+        if floor(high / step) - ceil(low / step) >= 6 {
+            step *= 2
+        }
+
+        let first = ceil(low / step)
+        let last = floor(high / step)
+        let ticks = stride(from: 0.0, through: last - first, by: 1).map { (first + $0) * step }
+        return Set(ticks.filter(domain.contains)).sorted()
     }
 
     struct TimeTick {

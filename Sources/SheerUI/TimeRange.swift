@@ -12,19 +12,49 @@ public enum TimeRangeSelection<Preset: Hashable>: Hashable {
 
 extension TimeRangeSelection: Sendable where Preset: Sendable {}
 
+enum TimeRangeShortcut: CaseIterable {
+    case today, yesterday
+
+    var title: Text {
+        switch self {
+        case .today: Text("Today", bundle: .module)
+        case .yesterday: Text("Yesterday", bundle: .module)
+        }
+    }
+
+    func draft(now: Date = .now, calendar: Calendar) -> TimeRangeDraft {
+        let midnight = calendar.startOfDay(for: now)
+        switch self {
+        case .today: return TimeRangeDraft(start: midnight, end: now)
+        case .yesterday: return TimeRangeDraft(start: calendar.startOfDay(for: midnight.addingTimeInterval(-1)), end: midnight)
+        }
+    }
+}
+
 struct TimeRangeDraft {
     var start: Date
     var end: Date
+    private(set) var choosingEnd = false
 
     func isValid(now: Date = .now) -> Bool {
         start < end && end <= now
     }
 
-    func compactLabel(locale: Locale, calendar: Calendar, timeZone: TimeZone) -> String? {
+    mutating func chooseDay(_ day: Date, calendar: Calendar) {
+        let anchor = choosingEnd ? calendar.startOfDay(for: start) : day
+        start = calendar.placingTime(of: start, on: min(anchor, day))
+        end = calendar.placingTime(of: end, on: max(anchor, day))
+        choosingEnd.toggle()
+    }
+
+    func compactLabel(locale: Locale, calendar: Calendar, timeZone: TimeZone, now: Date = .now) -> String? {
         guard start <= end else { return nil }
         var calendar = calendar
         calendar.timeZone = timeZone
-        var style = Date.IntervalFormatStyle(locale: locale, calendar: calendar, timeZone: timeZone).month(.abbreviated).day().hour().minute()
+        var style = Date.IntervalFormatStyle(locale: locale, calendar: calendar, timeZone: timeZone).hour().minute()
+        if !calendar.isDate(start, inSameDayAs: now) || !calendar.isDate(end, inSameDayAs: now) {
+            style = style.month(.abbreviated).day()
+        }
         if !calendar.isDate(start, equalTo: end, toGranularity: .year) { style = style.year() }
         return style.format(start..<end)
     }
@@ -49,37 +79,36 @@ public struct TimeRangeControl<Preset: Hashable>: View {
     }
 
     public var body: some View {
-        HStack(spacing: theme.density.length(Metrics.space6)) {
-            if !presets.isEmpty {
-                CapsuleTabs(options: presets.map { (TimeRangeSelection.preset($0.id), $0.title) }, selection: $selection)
-            }
-            PopUpPanel {
-                TimeRangeEditor(draft: selection.draft) { selection = .custom(start: $0.start, end: $0.end) }
-            } label: {
-                customTitle
-                    .lineLimit(1)
-                    .monospacedDigit()
-                    .foregroundStyle(theme.palette.ink)
-                    .padding(.horizontal, theme.density.length(Metrics.space14))
-                    .frame(height: theme.density.dimension(Metrics.control))
-                    .controlGround(selection.draft == nil ? theme.palette.control : theme.palette.selected, in: .capsule)
-                    .contentShape(.capsule)
-            }
-            .accessibilityAddTraits(selection.draft == nil ? [] : .isSelected)
-
-            if selection.draft != nil, let resetPreset {
-                let reset = Text("Reset", bundle: .module)
+        let title = currentTitle
+        let reset = resetPreset
+        let height = theme.density.dimension(Metrics.control)
+        PopUpPanel {
+            TimeRangePanel(presets: presets, selection: $selection)
+                .environment(\.calendar, localCalendar)
+        } label: {
+            MenuCapsuleLabel(current: title, height: Metrics.control, accessoryWidth: reset == nil ? 0 : height)
+        }
+        .fixedSize()
+        .accessibilityLabel(title)
+        .overlay(alignment: .trailing) {
+            if let reset {
+                let label = Text("Reset", bundle: .module)
                 Button {
-                    selection = .preset(resetPreset)
+                    selection = .preset(reset)
                 } label: {
                     Label {
-                        reset
+                        label
                     } icon: {
                         Image(systemName: "arrow.counterclockwise")
                     }
+                    .labelStyle(.iconOnly)
+                    .font(.system(size: theme.density.length(Metrics.smallGlyph), weight: .semibold))
+                    .foregroundStyle(theme.palette.secondaryInk)
+                    .frame(width: height, height: height)
+                    .contentShape(.rect)
                 }
-                .buttonStyle(.circle)
-                .help(reset)
+                .buttonStyle(.plain)
+                .help(label)
             }
         }
         .onChange(of: selection, initial: true) { _, value in
@@ -87,56 +116,119 @@ public struct TimeRangeControl<Preset: Hashable>: View {
         }
     }
 
-    private var customTitle: Text {
+    private var localCalendar: Calendar {
+        var result = calendar
+        result.locale = locale
+        result.firstWeekday = calendar.firstWeekday
+        result.timeZone = timeZone
+        return result
+    }
+
+    private var currentTitle: Text {
+        if case .preset(let id) = selection { return presets.first { $0.id == id }?.title ?? Text("Date", bundle: .module) }
         if let label = selection.draft?.compactLabel(locale: locale, calendar: calendar, timeZone: timeZone) {
-            return Text(verbatim: label)
+            return Text(verbatim: label).monospacedDigit()
         }
         return Text("Custom", bundle: .module)
     }
 
     private var resetPreset: Preset? {
+        guard case .custom = selection else { return nil }
         if let lastPreset, presets.contains(where: { $0.id == lastPreset }) { return lastPreset }
         return presets.first?.id
+    }
+}
+
+struct TimeRangePanel<Preset: Hashable>: View {
+    let presets: [(id: Preset, title: Text)]
+    @Binding var selection: TimeRangeSelection<Preset>
+    @Environment(\.calendar) private var calendar
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            ScrollView { rows }
+                .scrollBounceBehavior(.basedOnSize)
+                .accessibilityRepresentation { rows.environment(\.menuNavigator, nil) }
+                .frame(minWidth: theme.density.length(120))
+            Divider()
+            TimeRangeEditor(draft: selection.draft, calendar: calendar, apply: apply)
+        }
+        .fixedSize()
+    }
+
+    private var rows: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            ForEach(presets, id: \.id) { preset in
+                let selected = selection == .preset(preset.id)
+                MenuItem(preset.title, selected: selected) {
+                    selection = .preset(preset.id)
+                } trailing: {
+                    Image(systemName: "checkmark").foregroundStyle(theme.palette.accentStyle).opacity(selected ? 1 : 0)
+                }
+            }
+            if !presets.isEmpty { MenuDivider() }
+            ForEach(TimeRangeShortcut.allCases, id: \.self) { shortcut in
+                MenuItem(shortcut.title) { apply(shortcut.draft(calendar: calendar)) }
+            }
+        }
+        .padding(PopUpPresenter.inset)
+    }
+
+    private func apply(_ draft: TimeRangeDraft) {
+        selection = .custom(start: draft.start, end: draft.end)
     }
 }
 
 private struct TimeRangeEditor: View {
     @State private var draft: TimeRangeDraft
     let apply: (TimeRangeDraft) -> Void
+    @Environment(\.calendar) private var calendar
     @Environment(\.dismissPopUp) private var dismiss
+    @Environment(\.menuNavigator) private var navigator
     @Environment(\.theme) private var theme
 
-    init(draft: TimeRangeDraft?, apply: @escaping (TimeRangeDraft) -> Void) {
-        let end = Calendar.current.dateInterval(of: .minute, for: .now)?.start ?? .now
+    init(draft: TimeRangeDraft?, calendar: Calendar, apply: @escaping (TimeRangeDraft) -> Void) {
+        let end = calendar.dateInterval(of: .minute, for: .now)?.start ?? .now
         _draft = State(initialValue: draft ?? TimeRangeDraft(start: end.addingTimeInterval(-3600), end: end))
         self.apply = apply
     }
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: theme.density.length(Metrics.space12)) {
+        VStack(alignment: .leading, spacing: theme.density.length(Metrics.space12)) {
+            let prompt = draft.choosingEnd ? Text("Choose an end day", bundle: .module) : Text("Choose a start day", bundle: .module)
+            prompt.textRole(.sectionLabel)
+            MonthCalendar(range: min(draft.start, draft.end)...max(draft.start, draft.end)) { draft.chooseDay($0, calendar: calendar) }
             Form {
-                DatePicker(selection: $draft.start, displayedComponents: [.date, .hourAndMinute]) { Text("Start", bundle: .module) }
-                DatePicker(selection: $draft.end, in: ...Date.now, displayedComponents: [.date, .hourAndMinute]) { Text("End", bundle: .module) }
+                DatePicker(selection: $draft.start, displayedComponents: .hourAndMinute) { Text("Start", bundle: .module) }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(Text("Start", bundle: .module))
+                DatePicker(selection: $draft.end, displayedComponents: .hourAndMinute) { Text("End", bundle: .module) }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(Text("End", bundle: .module))
             }
             .formStyle(.columns)
             .datePickerStyle(.field)
             HStack(spacing: theme.density.length(Metrics.space6)) {
+                Spacer()
                 Button(action: dismiss) { Text("Cancel", bundle: .module) }
                     .buttonStyle(.capsule)
                     .keyboardShortcut(.cancelAction)
-                Button {
-                    guard draft.isValid() else { return }
-                    apply(draft)
-                    dismiss()
-                } label: {
-                    Text("Apply", bundle: .module)
+                TimelineView(.explicit([draft.end])) { _ in
+                    Button {
+                        guard draft.isValid() else { return }
+                        apply(draft)
+                        dismiss()
+                    } label: {
+                        Text("Apply", bundle: .module)
+                    }
+                    .buttonStyle(.inkCapsule)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!draft.isValid())
                 }
-                .buttonStyle(.inkCapsule)
-                .keyboardShortcut(.defaultAction)
-                .disabled(!draft.isValid())
             }
         }
         .padding(theme.density.length(Metrics.space16))
-        .fixedSize()
+        .onHover { if $0 { navigator?.highlight(nil) } }
     }
 }

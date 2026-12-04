@@ -50,13 +50,9 @@ public struct CircleMenu<Content: View>: View {
 
 /// A capsule naming what is chosen, whose menu holds the choices: the product's own control in place of a system pop up button.
 public struct MenuCapsule<Content: View>: View {
-    @Environment(\.theme) private var theme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let current: Text
     var height: CGFloat?
     let content: () -> Content
-    @State private var hovering = false
-    @Environment(\.onFloatingBar) private var onFloatingBar
 
     /// With no `height`, the capsule matches its neighbours: a header control's height on a floating page header, a row control's elsewhere.
     public init(_ current: Text, height: CGFloat? = nil, @ViewBuilder content: @escaping () -> Content) {
@@ -67,20 +63,38 @@ public struct MenuCapsule<Content: View>: View {
 
     public var body: some View {
         PopUpMenu(content: content) {
-            HStack(spacing: theme.density.length(Metrics.space6)) {
-                current.textRole(.body).lineLimit(1)
+            MenuCapsuleLabel(current: current, height: height)
+        }
+        .fixedSize()
+    }
+}
+
+struct MenuCapsuleLabel: View {
+    let current: Text
+    var height: CGFloat?
+    var accessoryWidth: CGFloat = 0
+    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.onFloatingBar) private var onFloatingBar
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: theme.density.length(Metrics.space6)) {
+            current.textRole(.body).lineLimit(1)
+            if accessoryWidth == 0 {
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: theme.density.length(Metrics.smallGlyph), weight: .semibold))
                     .foregroundStyle(theme.palette.secondaryInk)
+                    .accessibilityHidden(true)
             }
-            .foregroundStyle(theme.palette.ink)
-            .padding(.horizontal, theme.density.length(Metrics.space12))
-            .frame(height: theme.density.dimension(height ?? (onFloatingBar ? Metrics.control : Metrics.rowControl)))
-            .controlGround(theme.palette.controlFill(hovering: hovering), in: .capsule)
-            .contentShape(.capsule)
-            .animation(theme.motion.easeOut(theme.motion.hover, reduceMotion: reduceMotion), value: hovering)
         }
-        .fixedSize()
+        .foregroundStyle(theme.palette.ink)
+        .padding(.leading, theme.density.length(Metrics.space12))
+        .padding(.trailing, accessoryWidth > 0 ? accessoryWidth : theme.density.length(Metrics.space12))
+        .frame(height: theme.density.dimension(height ?? (onFloatingBar ? Metrics.control : Metrics.rowControl)))
+        .controlGround(theme.palette.controlFill(hovering: hovering), in: .capsule)
+        .contentShape(.capsule)
+        .animation(theme.motion.easeOut(theme.motion.hover, reduceMotion: reduceMotion), value: hovering)
         .onHover { hovering = $0 }
     }
 }

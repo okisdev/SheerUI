@@ -179,28 +179,67 @@ public struct SampleChart: View {
 
     public init(
         series: [ChartSeries], mode: Mode = .stacked, ceiling: Double? = nil, minimumPeak: Double = 1,
-        span: TimeInterval? = nil, height: CGFloat, format: @escaping (Double) -> String
+        span: TimeInterval? = nil, height: CGFloat, valueScale: ChartValueScale = .decimal, format: @escaping (Double) -> String
     ) {
-        self.init(series: series, mode: mode, ceiling: ceiling, minimumPeak: minimumPeak, span: span, domain: nil, height: height, format: format)
+        self.init(
+            series: series, mode: mode, ceiling: ceiling, minimumPeak: minimumPeak, span: span, domain: nil, height: height, valueScale: valueScale,
+            format: format)
     }
 
     public init(
         series: [ChartSeries], mode: Mode = .stacked, ceiling: Double? = nil, minimumPeak: Double = 1,
-        span: TimeInterval? = nil, format: @escaping (Double) -> String
+        span: TimeInterval? = nil, valueScale: ChartValueScale = .decimal, format: @escaping (Double) -> String
     ) {
-        self.init(series: series, mode: mode, ceiling: ceiling, minimumPeak: minimumPeak, span: span, domain: nil, format: format)
+        self.init(series: series, mode: mode, ceiling: ceiling, minimumPeak: minimumPeak, span: span, domain: nil, valueScale: valueScale, format: format)
     }
 
     public init(
         series: [ChartSeries], mode: Mode = .stacked, ceiling: Double? = nil, minimumPeak: Double = 1, span: TimeInterval? = nil,
         domain: ClosedRange<Date>? = nil, references: [ChartReference] = [], markers: [ChartMarker] = [], height: CGFloat? = nil,
-        format: @escaping (Double) -> String
+        valueScale: ChartValueScale = .decimal, format: @escaping (Double) -> String
+    ) {
+        self.init(
+            series: series, mode: mode, ceiling: ceiling, minimumPeak: minimumPeak, span: span, domain: domain, references: references, markers: markers,
+            height: height, valueScale: valueScale, peak: false, format: format)
+    }
+
+    public init(
+        series: [ChartSeries], mode: Mode = .stacked, ceiling: Double? = nil, minimumPeak: Double = 1, span: TimeInterval? = nil,
+        domain: ClosedRange<Date>? = nil, references: [ChartReference] = [], markers: [ChartMarker] = [], height: CGFloat? = nil,
+        valueScale: ChartValueScale = .decimal, peak: Bool = false, format: @escaping (Double) -> String
     ) {
         let data = SampleChartData(
             series: series, mode: mode, ceiling: ceiling, minimumPeak: minimumPeak, span: span, domain: domain, references: references, markers: markers,
-            format: format)
+            valueScale: valueScale, peak: peak, format: format)
         presentation = SampleChartPresentation(data: data)
         self.height = height
+    }
+
+    @_disfavoredOverload
+    public init(
+        series: [ChartSeries], mode: Mode = .stacked, ceiling: Double? = nil, minimumPeak: Double = 1,
+        span: TimeInterval? = nil, height: CGFloat, format: @escaping (Double) -> String
+    ) {
+        self.init(series: series, mode: mode, ceiling: ceiling, minimumPeak: minimumPeak, span: span, height: height, valueScale: .decimal, format: format)
+    }
+
+    @_disfavoredOverload
+    public init(
+        series: [ChartSeries], mode: Mode = .stacked, ceiling: Double? = nil, minimumPeak: Double = 1,
+        span: TimeInterval? = nil, format: @escaping (Double) -> String
+    ) {
+        self.init(series: series, mode: mode, ceiling: ceiling, minimumPeak: minimumPeak, span: span, valueScale: .decimal, format: format)
+    }
+
+    @_disfavoredOverload
+    public init(
+        series: [ChartSeries], mode: Mode = .stacked, ceiling: Double? = nil, minimumPeak: Double = 1, span: TimeInterval? = nil,
+        domain: ClosedRange<Date>? = nil, references: [ChartReference] = [], markers: [ChartMarker] = [], height: CGFloat? = nil,
+        format: @escaping (Double) -> String
+    ) {
+        self.init(
+            series: series, mode: mode, ceiling: ceiling, minimumPeak: minimumPeak, span: span, domain: domain, references: references, markers: markers,
+            height: height, valueScale: .decimal, format: format)
     }
 
     public var legend: ChartLegend {
@@ -370,7 +409,9 @@ struct SampleChartData {
     }
 
     let mode: SampleChart.Mode
+    let showsPeak: Bool
     let series: [ChartSeries]
+    private let valueScale: ChartValueScale
     let format: (Double) -> String
     private(set) var segments: [Segment]
     let references: [ChartReference]
@@ -387,10 +428,12 @@ struct SampleChartData {
     init(
         series: [ChartSeries], mode: SampleChart.Mode, ceiling: Double?, minimumPeak: Double, span: TimeInterval? = nil,
         domain requestedDomain: ClosedRange<Date>? = nil, references: [ChartReference] = [], markers: [ChartMarker] = [],
-        format: @escaping (Double) -> String = { $0.formatted() }
+        valueScale: ChartValueScale = .decimal, peak: Bool = false, format: @escaping (Double) -> String = { $0.formatted() }
     ) {
         self.mode = mode
+        showsPeak = peak
         self.series = series
+        self.valueScale = valueScale
         self.format = format
         var values: [Date: [Double?]] = [:]
         let empty = [Double?](repeating: nil, count: series.count)
@@ -504,6 +547,8 @@ struct SampleChartData {
         guard let first = moments.first, let last = moments.last, (first...last).contains(date) else { return date }
         return moments.nearest(to: date, by: \.self) ?? date
     }
+
+    var valueTicks: [Double] { ChartAxes.valueTicks(in: scale.domain, valueScale: valueScale) }
 
     func axisLabel(_ value: Double) -> String {
         ChartAxes.valueLabel(mode.isMirroredStacked ? abs(value) : value, format: format)
@@ -809,30 +854,65 @@ struct SamplePlotScale: Equatable {
 }
 
 final class SampleChartDrawing {
+    struct Peak {
+        let row: SampleChartReading.Row
+        let center: CGPoint
+
+        var bounds: CGRect { CGRect(x: center.x - 2.5, y: center.y - 2.5, width: 5, height: 5) }
+    }
+
     let scale: SamplePlotScale
     let paths: [ChartSeriesPath]
+    let peaks: [Peak]
     let forecast: Path
 
     init(readings: SampleChartReadings, scale: SamplePlotScale) {
         self.scale = scale
         let data = readings.data
+        var peaks: [Peak] = []
         paths = readings.runs.map { segments in
-            let samples = segments.flatMap { segment in
-                segment.points.map { point in
-                    ChartPathSample(
-                        x: scale.x(point.date), start: min(max(point.start, -.greatestFiniteMagnitude), .greatestFiniteMagnitude),
-                        end: min(max(point.end, -.greatestFiniteMagnitude), .greatestFiniteMagnitude), value: point.value, run: segment.id)
+            var samples: [ChartPathSample] = []
+            var peak: SampleChartReading.Row?
+            var peakIndex: Int?
+            for segment in segments {
+                for point in segment.points {
+                    if data.showsPeak, point.value > (peak?.point.value ?? -.infinity) {
+                        peak = .init(id: segment.series, run: segment.id, point: point)
+                        peakIndex = samples.count
+                    }
+                    samples.append(
+                        ChartPathSample(
+                            x: scale.x(point.date), start: min(max(point.start, -.greatestFiniteMagnitude), .greatestFiniteMagnitude),
+                            end: min(max(point.end, -.greatestFiniteMagnitude), .greatestFiniteMagnitude), value: point.value, run: segment.id))
                 }
             }
+            if let peak {
+                peaks.append(Peak(row: peak, center: CGPoint(x: scale.x(peak.point.date), y: scale.y(peak.point.end))))
+            }
             return ChartSeriesPath(
-                samples: samples, width: scale.size.width, filled: data.mode.isArea, stepped: data.mode == .step, radius: sqrt(12 / .pi), y: scale.y)
+                samples: samples, width: scale.size.width, filled: data.mode.isArea, stepped: data.mode == .step, radius: sqrt(12 / .pi),
+                peakIndex: peakIndex, y: scale.y)
         }
+        self.peaks = peaks
         var forecast = Path()
         if let projection = data.projection {
             forecast.move(to: CGPoint(x: scale.x(projection.start), y: scale.y(projection.startValue)))
             forecast.addLine(to: CGPoint(x: scale.x(projection.crossing), y: scale.y(projection.endValue)))
         }
         self.forecast = forecast
+    }
+
+    func peak(at point: CGPoint) -> Peak? {
+        var closest: Peak?
+        var distance: CGFloat = 2.5
+        for peak in peaks {
+            let offset = hypot(point.x - peak.center.x, point.y - peak.center.y)
+            if offset <= distance {
+                closest = peak
+                distance = offset
+            }
+        }
+        return closest
     }
 }
 
@@ -886,6 +966,7 @@ private struct SampleChartPlot: View {
     private func chart(ticks: [ChartAxes.TimeTick], height: CGFloat) -> some View {
         let inset = ChartAxes.referenceHeadroom(
             values: data.references.map(\.value), domain: data.scale.domain, height: height, labelHeight: labelHeight, header: header)
+        let valueTicks = data.valueTicks
         return Chart {
             if let date = data.recordingStart {
                 let label = Text("Recording starts", bundle: .module)
@@ -912,11 +993,11 @@ private struct SampleChartPlot: View {
         }
         .chartXAxis(.hidden)
         .chartYAxis {
-            AxisMarks(position: .trailing, values: ChartAxes.valueTicks(in: data.scale.domain)) { value in
+            AxisMarks(position: .trailing, values: valueTicks) { value in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 1 / displayScale))
                     .foregroundStyle(theme.palette.ink.opacity(0.07))
                 if let value = value.as(Double.self) {
-                    AxisValueLabel {
+                    AxisValueLabel(anchor: value == valueTicks.last ? .topLeading : nil) {
                         Text(verbatim: data.axisLabel(value)).textRole(.rowMeta).monospacedDigit().accessibilityHidden(true)
                     }
                 }
@@ -1005,6 +1086,9 @@ private struct SampleChartCanvas: View {
                     drawing.forecast, with: .style(ChartPalette.color(data.series[projection.series].slot)),
                     style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
             }
+            for peak in drawing.peaks {
+                context.fill(Path(ellipseIn: peak.bounds), with: .style(ChartPalette.color(data.series[peak.row.id].slot)))
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibility.label)
@@ -1028,7 +1112,7 @@ private struct SampleChartPointer: View {
             .frame(width: frame.width, height: frame.height)
             .modifier(
                 ChartPlotHover(moment: { point in
-                    proxy.value(atX: point.x, as: Date.self).map(data.hoverDate)
+                    drawing?.peak(at: point)?.row.point.date ?? proxy.value(atX: point.x, as: Date.self).map(data.hoverDate)
                 }) { pointer, date, _ in
                     if let date, data.domain.contains(date), let x = proxy.position(forX: date) {
                         Rectangle().fill(theme.palette.secondaryInk)
@@ -1043,9 +1127,12 @@ private struct SampleChartPointer: View {
                                     .position(x: x, y: y)
                             }
                         }
-                        if let pointer, let reading = readings.reading(at: date, points: points, drawing: drawing), reading.showsTooltip {
-                            ChartTooltip(point: pointer) {
-                                SampleChartTooltip(series: data.series, date: date, reading: reading, format: data.format)
+                        if let pointer, let reading = readings.reading(at: date, points: points, drawing: drawing) {
+                            let peak = drawing?.peak(at: pointer)?.row
+                            if peak != nil || reading.showsTooltip {
+                                ChartTooltip(point: pointer) {
+                                    SampleChartTooltip(series: data.series, date: date, reading: reading, peak: peak, format: data.format)
+                                }
                             }
                         }
                     }
@@ -1062,6 +1149,7 @@ struct SampleChartTooltip: View {
     let series: [ChartSeries]
     let date: Date
     let reading: SampleChartReading
+    var peak: SampleChartReading.Row? = nil
     let format: (Double) -> String
 
     private var length: (CGFloat) -> CGFloat { theme.density.length }
@@ -1070,7 +1158,9 @@ struct SampleChartTooltip: View {
         VStack(alignment: .leading, spacing: length(Metrics.space6)) {
             Text(date, format: .dateTime.month(.abbreviated).day().hour().minute().second())
                 .foregroundStyle(theme.palette.secondaryInk)
-            if let sides = reading.sides {
+            if let peak {
+                layer(peak)
+            } else if let sides = reading.sides {
                 side(sides.above, title: Text("Total above zero", bundle: .module))
                 side(sides.below, title: Text("Total below zero", bundle: .module))
             } else {

@@ -33,7 +33,7 @@ Then depend on the `SheerUI` product. SheerUI requires macOS 15 or later. An app
 | Questions | `ConfirmCard`, `.confirmCard(isPresented:title:message:actions:)` |
 | Forms and sheets | `CardsFormStyle` (`.formStyle(.cards)`), `FormSheet`, `FieldRow`, `CodeField`, `CodeFieldRow`, `InfoRow`, `KeyValueTable`, `SettingsNotice`, `SettingsSliderRow`, `ViewerSheet`, `FloatingPanel` |
 | States | `EmptyState`, `LoadingState`, `PlaceholderRows`, `FormPlaceholder`, `DotMatrix`, `StepRow`, `ProgressLine`, `Toasts`, `Clipboard` |
-| Charts | `ChartFrame`, `SampleChart`, `ChartSeries`, `ChartPalette`, `ChartReference`, `ChartMarker`, `chartHoverScope()`, `chartBrushScope(onSelect:)`, `TimeRangeControl`, `TimeAxis`, `TimelineLane`, `TimelineLaneGroup`, `StateStrip`, `SwimlaneTimeline`, `DotTimeline`, `HorizonRows`, `Sparkbar`, `WeekHeatmap`, `ActivityCalendar`, `Raincloud`, `Scatter`, `DivergingBars` |
+| Charts | `ChartFrame`, `ChartReading`, `ChartFact`, `SampleChart`, `ChartSeries`, `ChartPalette`, `ChartReference`, `ChartMarker`, `chartHoverScope()`, `chartBrushScope(onSelect:)`, `TimeRangeControl`, `TimeAxis`, `TimelineLane`, `TimelineLaneGroup`, `StateStrip`, `SwimlaneTimeline`, `DotTimeline`, `HorizonRows`, `Sparkbar`, `WeekHeatmap`, `ActivityCalendar`, `Raincloud`, `Scatter`, `DivergingBars` |
 | Data | `Figures`, `Figure`, `Meter`, `ShareBar`, `RankedBars`, `CapacityBar`, `CapacityLegend`, `Waffle`, `DonutChart` |
 | Menu bar | `MenuBarLabel`, `MenuBarStack`, `MenuBarLevel`, `MenuBarBattery`, `MenuBarPanel`, `MenuBarSection`, `MenuBarHeadline`, `MenuBarReadings`, `MenuBarRow`, `MenuBarTable`, `MenuBarColumns`, `MenuBarFootnote`, `MenuBarCommands` |
 | Content | `FileBrowser`, `LogView`, `Artwork`, `ArtworkView` |
