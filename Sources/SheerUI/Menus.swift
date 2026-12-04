@@ -1,5 +1,12 @@
 import SwiftUI
 
+extension View {
+    func menuRowsAcceptKeys(_ enabled: Bool) -> some View {
+        transformEnvironment(\.menuNavigator) { if !enabled { $0 = nil } }
+            .id(enabled)
+    }
+}
+
 /// A control that opens a menu of the product's own under it: `Button`s and `Toggle`s become rows, a toggle that is on shows the selection fill, `MenuItem` adds a mark, a detail line or a trailing value, and `MenuDivider` parts groups. Choosing a row closes the menu.
 public struct PopUpMenu<Label: View, Content: View>: View {
     let content: () -> Content

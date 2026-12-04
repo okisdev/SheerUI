@@ -997,7 +997,7 @@ private struct SampleChartPlot: View {
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 1 / displayScale))
                     .foregroundStyle(theme.palette.ink.opacity(0.07))
                 if let value = value.as(Double.self) {
-                    AxisValueLabel(anchor: value == valueTicks.last ? .topLeading : nil) {
+                    AxisValueLabel(anchor: valueTicks.count > 1 && value == valueTicks.last ? .topLeading : nil) {
                         Text(verbatim: data.axisLabel(value)).textRole(.rowMeta).monospacedDigit().accessibilityHidden(true)
                     }
                 }
@@ -1114,7 +1114,8 @@ private struct SampleChartPointer: View {
                 ChartPlotHover(moment: { point in
                     drawing?.peak(at: point)?.row.point.date ?? proxy.value(atX: point.x, as: Date.self).map(data.hoverDate)
                 }) { pointer, date, _ in
-                    if let date, data.domain.contains(date), let x = proxy.position(forX: date) {
+                    let peak = pointer.flatMap { drawing?.peak(at: $0)?.row }
+                    if let date = peak?.point.date ?? date, data.domain.contains(date), let x = proxy.position(forX: date) {
                         Rectangle().fill(theme.palette.secondaryInk)
                             .frame(width: pixel, height: frame.height)
                             .position(x: x, y: frame.height / 2)
@@ -1128,7 +1129,6 @@ private struct SampleChartPointer: View {
                             }
                         }
                         if let pointer, let reading = readings.reading(at: date, points: points, drawing: drawing) {
-                            let peak = drawing?.peak(at: pointer)?.row
                             if peak != nil || reading.showsTooltip {
                                 ChartTooltip(point: pointer) {
                                     SampleChartTooltip(series: data.series, date: date, reading: reading, peak: peak, format: data.format)

@@ -40,6 +40,10 @@ public struct MonthCalendar: View {
     public var body: some View {
         let cell = theme.density.length(30)
         let dates = selection.dates
+        let first = calendar.startOfDay(for: dates.lowerBound)
+        let end = dates.upperBound
+        let endDay = calendar.startOfDay(for: end)
+        let last = first < endDay && end == endDay ? calendar.startOfDay(for: end.addingTimeInterval(-1)) : endDay
         VStack(spacing: theme.density.length(6)) {
             HStack {
                 Text(month, format: .dateTime.month(.wide).year()).textRole(.sectionLabel)
@@ -61,10 +65,11 @@ public struct MonthCalendar: View {
                         ForEach(week.indices, id: \.self) { index in
                             let day = week[index]
                             if let day {
+                                let dayStart = calendar.startOfDay(for: day)
                                 DayCell(
                                     day: day, size: cell,
-                                    selected: calendar.isDate(day, inSameDayAs: dates.lowerBound) || calendar.isDate(day, inSameDayAs: dates.upperBound),
-                                    inRange: dates.contains(day), today: calendar.isDateInToday(day),
+                                    selected: dayStart == first || dayStart == last,
+                                    inRange: first < dayStart && dayStart < last, today: calendar.isDateInToday(day),
                                     enabled: minimum.map { calendar.startOfDay(for: $0) <= day } ?? true
                                 ) { choose(day) }
                             } else {

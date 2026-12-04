@@ -1,5 +1,9 @@
 import SwiftUI
 
+private extension FocusedValues {
+    @Entry var timeRangeEditorFocused: Bool?
+}
+
 public enum TimeRangeSelection<Preset: Hashable>: Hashable {
     case preset(Preset)
     case custom(start: Date, end: Date)
@@ -40,8 +44,15 @@ struct TimeRangeDraft {
         start < end && end <= now
     }
 
-    mutating func chooseDay(_ day: Date, calendar: Calendar) {
+    mutating func chooseDay(_ day: Date, calendar: Calendar, now: Date = .now) {
+        let day = calendar.startOfDay(for: day)
         let anchor = choosingEnd ? calendar.startOfDay(for: start) : day
+        if choosingEnd, anchor == day, let interval = calendar.dateInterval(of: .day, for: day) {
+            start = interval.start
+            end = interval.contains(now) ? now : interval.end
+            choosingEnd = false
+            return
+        }
         start = calendar.placingTime(of: start, on: min(anchor, day))
         end = calendar.placingTime(of: end, on: max(anchor, day))
         choosingEnd.toggle()
@@ -144,17 +155,23 @@ struct TimeRangePanel<Preset: Hashable>: View {
     @Binding var selection: TimeRangeSelection<Preset>
     @Environment(\.calendar) private var calendar
     @Environment(\.theme) private var theme
+    @FocusedValue(\.timeRangeEditorFocused) private var editorFocused
+    @FocusState private var presetsFocused: Bool
 
     var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            ScrollView { rows }
+        TimeRangeColumns {
+            ScrollView { rows.menuRowsAcceptKeys(editorFocused != true) }
                 .scrollBounceBehavior(.basedOnSize)
+                .focusable()
+                .focused($presetsFocused)
                 .accessibilityRepresentation { rows.environment(\.menuNavigator, nil) }
                 .frame(minWidth: theme.density.length(120))
-            Divider()
+            HStack { Divider() }
             TimeRangeEditor(draft: selection.draft, calendar: calendar, apply: apply)
+                .focusedValue(\.timeRangeEditorFocused, true)
         }
         .fixedSize()
+        .defaultFocus($presetsFocused, true)
     }
 
     private var rows: some View {
@@ -177,6 +194,25 @@ struct TimeRangePanel<Preset: Hashable>: View {
 
     private func apply(_ draft: TimeRangeDraft) {
         selection = .custom(start: draft.start, end: draft.end)
+    }
+}
+
+private struct TimeRangeColumns: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let height = subviews[2].sizeThatFits(.unspecified).height
+        let column = ProposedViewSize(width: nil, height: height)
+        let width = subviews.reduce(CGFloat.zero) { $0 + $1.sizeThatFits(column).width }
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let column = ProposedViewSize(width: nil, height: bounds.height)
+        var x = bounds.minX
+        for subview in subviews {
+            let width = subview.sizeThatFits(column).width
+            subview.place(at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading, proposal: ProposedViewSize(width: width, height: bounds.height))
+            x += width
+        }
     }
 }
 

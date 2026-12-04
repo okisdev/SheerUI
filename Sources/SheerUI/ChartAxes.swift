@@ -11,11 +11,16 @@ enum ChartAxes {
     }
 
     static func valueTicks(in domain: ClosedRange<Double>, valueScale: ChartValueScale = .decimal) -> [Double] {
-        if valueScale == .binary { return binaryValueTicks(in: domain) }
         let low = domain.lowerBound
         let high = domain.upperBound
+        guard low.isFinite, high.isFinite else { return [] }
+        if low == high { return [low] }
+        if valueScale == .binary {
+            let ticks = binaryValueTicks(in: domain)
+            if ticks.count >= 2 { return ticks }
+        }
         let half = high / 2 - low / 2
-        guard half > 0, half.isFinite else { return Array(Set([low, 0, high])).sorted() }
+        guard half > 0 else { return [low, high] }
         let unit = pow(10, floor(log10(half)))
         for factor in [5.0, 4, 2.5, 2, 1, 0.5] {
             let step = factor * unit
@@ -32,8 +37,6 @@ enum ChartAxes {
     private static func binaryValueTicks(in domain: ClosedRange<Double>) -> [Double] {
         let low = domain.lowerBound
         let high = domain.upperBound
-        guard low.isFinite, high.isFinite else { return [] }
-
         let half = high / 2 - low / 2
         let target = max(1, half / 2)
         var step = Double(sign: .plus, exponent: target.exponent, significand: 1)

@@ -18,6 +18,18 @@ struct TimeRangeTests {
         #expect(size(control).height == density.dimension(Metrics.control))
     }
 
+    @MainActor @Test(arguments: Theme.Density.allCases)
+    func timeRangeEditorDeterminesPanelHeight(density: Theme.Density) {
+        func height(presetCount: Int) -> CGFloat {
+            let presets = (0..<presetCount).map { (id: $0, title: Text(verbatim: "\($0) h")) }
+            let panel = TimeRangePanel(presets: presets, selection: .constant(.preset(0)))
+            return NSHostingView(rootView: panel.theme { $0.density = density }).fittingSize.height
+        }
+        let editorHeight = height(presetCount: 0)
+        #expect(editorHeight > 0)
+        #expect(height(presetCount: 40) == editorHeight)
+    }
+
     @Test func customRangeMustIncreaseAndMayEndAtNow() {
         let now = start.addingTimeInterval(7200)
         #expect(TimeRangeDraft(start: start, end: now).isValid(now: now))
@@ -85,11 +97,24 @@ struct TimeRangeTests {
         #expect(!draft.choosingEnd)
         #expect(try draft.start == date(10, 31, 14))
         #expect(try draft.end == date(11, 2, 16))
+    }
 
-        draft.chooseDay(last, calendar: calendar)
-        draft.chooseDay(last, calendar: calendar)
-        #expect(try draft.start == date(11, 2, 14))
-        #expect(try draft.end == date(11, 2, 16))
+    @Test(arguments: [(3, 8, 23), (11, 1, 25)])
+    func choosingTheSameDayTwiceSelectsTheWholeLocalDay(month: Int, day: Int, hours: Int) throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "America/New_York"))
+        let midnight = try #require(calendar.date(from: DateComponents(year: 2026, month: month, day: day)))
+        let nextMidnight = try #require(calendar.date(byAdding: .day, value: 1, to: midnight))
+        let noon = try #require(calendar.date(bySettingHour: 12, minute: 0, second: 0, of: midnight))
+        for now in [noon, nextMidnight] {
+            var draft = TimeRangeDraft(start: start, end: start)
+            draft.chooseDay(midnight, calendar: calendar, now: now)
+            draft.chooseDay(midnight, calendar: calendar, now: now)
+            #expect(!draft.choosingEnd && draft.isValid(now: now))
+            #expect(draft.start == midnight)
+            #expect(draft.end == now)
+            if now == nextMidnight { #expect(draft.end.timeIntervalSince(draft.start) == Double(hours) * 3600) }
+        }
     }
 
     @Test(arguments: [LayoutDirection.leftToRight, .rightToLeft])

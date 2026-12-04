@@ -40,11 +40,17 @@ struct ChartAxesTests {
         #expect(ChartAxes.valueTicks(in: 0.1...3.9, valueScale: .binary) == [1, 2, 3])
         #expect(ChartAxes.valueTicks(in: 0.5...6.5, valueScale: .binary) == [1, 2, 3, 4, 5, 6])
         #expect(ChartAxes.valueTicks(in: -1.25...0.25, valueScale: .binary) == [-1, 0])
-        #expect(ChartAxes.valueTicks(in: 0.1...0.9, valueScale: .binary).isEmpty)
         #expect(ChartAxes.valueTicks(in: 2...2, valueScale: .binary) == [2])
         let limit = Double.greatestFiniteMagnitude
         let ticks = ChartAxes.valueTicks(in: -limit...limit, valueScale: .binary)
         #expect(ticks.count >= 3 && ticks.allSatisfy(\.isFinite))
+    }
+
+    @Test(arguments: [0.1...0.9, 0...0.5, -0.5...0.5])
+    func sparseBinaryDomainsUseDecimalTicks(domain: ClosedRange<Double>) {
+        let ticks = ChartAxes.valueTicks(in: domain, valueScale: .binary)
+        #expect(ticks == ChartAxes.valueTicks(in: domain))
+        #expect(ticks.count >= 2 && ticks.allSatisfy(domain.contains))
     }
 
     @Test func recordingAndReferencesShareTheSpaceAboveThePlot() {
