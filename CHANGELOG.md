@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.8
+
+- `TimeRangeControl` is one header height capsule showing the selected range; its panel lists the presets with Today and Yesterday beside a month calendar for picking a custom start and end, so a page's tabs and range fit one row
+- `SampleChart(valueScale: .binary)` puts memory axes on whole powers of two (0, 4, 8, 12, 16 GB), and the top value label no longer clips
+- add `ChartReading` for a value with its denominator after a slash in secondary ink, and `ChartFact` for at most two short facts under it; `ChartFrame` and `Figure` take them and space a title, its reading and its facts 6, 4 and 16 points apart
+- `SampleChart(peak: true)` marks each series' highest point with a dot whose tooltip gives its time and value
+
 ## 0.1.7
 
 - charts are redrawn as one system: `ChartFrame` holds a title, the current value with its denominator, a detail line, a legend, and a fixed height plot that keeps its height while loading, empty, or failed; `.card` puts it on a soft card
