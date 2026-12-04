@@ -163,6 +163,7 @@ struct TimeRangePanel<Preset: Hashable>: View {
             ScrollView { rows.menuRowsAcceptKeys(editorFocused != true) }
                 .scrollBounceBehavior(.basedOnSize)
                 .focusable()
+                .focusEffectDisabled()
                 .focused($presetsFocused)
                 .accessibilityRepresentation { rows.environment(\.menuNavigator, nil) }
                 .frame(minWidth: theme.density.length(120))

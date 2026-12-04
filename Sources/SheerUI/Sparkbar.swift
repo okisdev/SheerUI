@@ -166,32 +166,39 @@ public struct Sparkbar: View {
     }
 
     private func details(_ index: Int) -> Text {
-        let bucket = buckets[index]
-        var label = Text("Bucket \(index + 1): \(bucket.count)", bundle: .module)
+        ChartAccessibilityText.deferred { [buckets, domain, locale] in
+            Self.description(of: buckets[index], at: index, of: buckets.count, in: domain, locale: locale)
+        }
+    }
+
+    static func description(of bucket: SparkbarBucket, at index: Int, of count: Int, in domain: ClosedRange<Date>?, locale: Locale) -> String {
+        func localized(_ resource: LocalizedStringResource) -> String {
+            var resource = resource
+            resource.locale = locale
+            return String(localized: resource)
+        }
+        var lines: [String] = []
         if let domain {
-            let scale = RowTimeScale(domain: domain, width: CGFloat(buckets.count))
+            let scale = RowTimeScale(domain: domain, width: CGFloat(count))
             let start = scale.date(at: CGFloat(index))
             let end = scale.date(at: CGFloat(index + 1))
-            let interval: Text
             if end.timeIntervalSince(start) < 1 {
-                let stamp = Date.FormatStyle.dateTime.month().day().hour().minute().second().secondFraction(.fractional(9))
-                interval = Text([start, end], format: .list(memberStyle: stamp, type: .and))
+                let stamp = Date.FormatStyle.dateTime.month().day().hour().minute().second().secondFraction(.fractional(9)).locale(locale)
+                lines.append([start, end].formatted(.list(memberStyle: stamp, type: .and).locale(locale)))
             } else {
-                interval = Text(start..<end, format: .interval.year().month().day().hour().minute().second())
+                lines.append((start..<end).formatted(.interval.year().month().day().hour().minute().second().locale(locale)))
             }
-            label = Text("\(interval)\n\(label)", bundle: .module)
         }
+        lines.append(localized(LocalizedStringResource("Bucket \(index + 1): \(bucket.count)", bundle: .module)))
         var segments = bucket.segments[...]
         for slot in 0..<bucket.slotCount {
-            let count = segments.first?.slot == slot ? segments.removeFirst().count : 0
-            let line = Text("Slot \(slot + 1): \(count)", bundle: .module)
-            label = Text("\(label)\n\(line)", bundle: .module)
+            let value = segments.first?.slot == slot ? segments.removeFirst().count : 0
+            lines.append(localized(LocalizedStringResource("Slot \(slot + 1): \(value)", bundle: .module)))
         }
         if let other = segments.first {
-            let line = Text("Other: \(other.count)", bundle: .module)
-            label = Text("\(label)\n\(line)", bundle: .module)
+            lines.append(localized(LocalizedStringResource("Other: \(other.count)", bundle: .module)))
         }
-        return label
+        return lines.joined(separator: "\n")
     }
 }
 

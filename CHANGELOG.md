@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.9
+
+- `Sparkbar` describes each bar only when an assistive technology reads it, so a 72 bar sparkbar lays out in about 72 ms instead of about 135 ms while accessibility is on
+- `TimeRangeControl`'s preset list no longer draws a focus ring around the whole column after a click; the highlighted row still follows the arrow keys
+
 ## 0.1.8
 
 - `TimeRangeControl` is one header height capsule showing the selected range; its panel lists the presets with Today and Yesterday beside a month calendar for picking a custom start and end, so a page's tabs and range fit one row
