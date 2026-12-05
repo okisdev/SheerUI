@@ -36,11 +36,28 @@ extension Theme.Palette {
     }
 }
 
+enum ChartName {
+    case verbatim(String), localized(LocalizedStringResource)
+
+    func string(in locale: Locale) -> String {
+        switch self {
+        case .verbatim(let string): return string
+        case .localized(var resource):
+            resource.locale = locale
+            return String(localized: resource)
+        }
+    }
+}
+
 public struct ChartSeries {
     public var name: Text {
         didSet { accessibilityName = nil }
     }
-    private(set) var accessibilityName: String?
+    private var accessibilityName: ChartName?
+
+    @MainActor func descriptorName(in strings: ChartDescriptorStrings) -> String {
+        accessibilityName?.string(in: strings.environment.locale) ?? strings.resolve(name)
+    }
     public var slot: Int
     public var points: [(date: Date, value: Double)]
 
@@ -56,12 +73,12 @@ public struct ChartSeries {
     @_disfavoredOverload
     public init(name: String, slot: Int, points: [(date: Date, value: Double)]) {
         self.init(name: Text(verbatim: name), slot: slot, points: points)
-        accessibilityName = name
+        accessibilityName = .verbatim(name)
     }
 
     public init(name: LocalizedStringResource, slot: Int, points: [(date: Date, value: Double)]) {
         self.init(name: Text(name), slot: slot, points: points)
-        accessibilityName = String(localized: name)
+        accessibilityName = .localized(name)
     }
 
     @_disfavoredOverload
@@ -79,12 +96,12 @@ public struct ChartSeries {
     @_disfavoredOverload
     public init(name: String, slot: Int, points: [(date: Date, value: Double?)]) {
         self.init(name: Text(verbatim: name), slot: slot, points: points)
-        accessibilityName = name
+        accessibilityName = .verbatim(name)
     }
 
     public init(name: LocalizedStringResource, slot: Int, points: [(date: Date, value: Double?)]) {
         self.init(name: Text(name), slot: slot, points: points)
-        accessibilityName = String(localized: name)
+        accessibilityName = .localized(name)
     }
 
     @_disfavoredOverload
@@ -98,7 +115,11 @@ public struct ChartReference {
     public var name: Text {
         didSet { accessibilityName = nil }
     }
-    private(set) var accessibilityName: String?
+    private var accessibilityName: ChartName?
+
+    @MainActor func descriptorName(in strings: ChartDescriptorStrings) -> String {
+        accessibilityName?.string(in: strings.environment.locale) ?? strings.resolve(name)
+    }
 
     public init(value: Double, name: Text) {
         self.value = value
@@ -107,7 +128,7 @@ public struct ChartReference {
 
     public init(value: Double, name: LocalizedStringResource) {
         self.init(value: value, name: Text(name))
-        accessibilityName = String(localized: name)
+        accessibilityName = .localized(name)
     }
 
     @_disfavoredOverload
@@ -295,6 +316,11 @@ public struct SampleChart: View {
                 SampleChartPointer(readings: readings, drawing: readings.drawing(proxy: proxy, size: frame.size), proxy: proxy, frame: frame)
             }
             .frame(height: max(0, plotHeight ?? height ?? theme.density.chartHeight))
+            .modifier(
+                ChartAccessibilityElement(summary: { readings.summary }) { environment in
+                    SampleChartAccessibility(readings: readings, environment: environment).makeChartDescriptor()
+                }
+            )
             .preference(key: ChartForecastCrossing.self, value: readings.data.crossing)
             .transaction { $0.animation = nil }
     }
@@ -647,7 +673,7 @@ extension SampleChartData.Segment {
 
 struct SampleChartProjection {
     let series: Int
-    let accessibilityName: String?
+    let target: ChartReference
     let start: Date
     let crossing: Date
     var startValue: Double
@@ -692,7 +718,7 @@ enum SampleChartForecast {
         guard crossing > last.date, crossing.timeIntervalSinceReferenceDate.isFinite, (intercept * magnitude).isFinite else { return nil }
         self = .projected(
             .init(
-                series: series, accessibilityName: target.accessibilityName, start: last.date, crossing: crossing, startValue: intercept * magnitude,
+                series: series, target: target, start: last.date, crossing: crossing, startValue: intercept * magnitude,
                 endValue: target.value))
     }
 }
@@ -778,6 +804,15 @@ final class SampleChartReadings {
         runs = data.series.indices.map { grouped[$0] ?? [] }
         markers = Dictionary(grouping: data.markers, by: \.date)
     }
+
+    @MainActor lazy var summary: Text = chartSummary(
+        runs.enumerated().compactMap { index, runs in
+            guard let latest = runs.last?.points.last?.value, let peak = runs.lazy.flatMap(\.points).map(\.value).max() else { return nil }
+            let latestValue = ChartAccessibilityText.deferred { [data] in data.format(latest) }
+            let peakValue = latest == peak ? latestValue : ChartAccessibilityText.deferred { [data] in data.format(peak) }
+            let values = Text("Latest \(latestValue), peak \(peakValue)", bundle: .module)
+            return chartSummary([data.series[index].name, values])
+        })
 
     @MainActor func drawing(proxy: ChartProxy, size: CGSize) -> SampleChartDrawing? {
         guard let lower = proxy.position(for: (x: data.domain.lowerBound, y: data.scale.domain.lowerBound)),
@@ -973,7 +1008,6 @@ private struct SampleChartPlot: View {
                 RuleMark(x: .value(label, date))
                     .foregroundStyle(theme.palette.ink.opacity(0.3))
                     .lineStyle(StrokeStyle(lineWidth: 1 / displayScale))
-                    .accessibilityLabel(label)
             }
             ForEach(data.references.indices, id: \.self) { index in
                 let reference = data.references[index]
@@ -987,8 +1021,6 @@ private struct SampleChartPlot: View {
                 PointMark(x: .value(marker.name, marker.date), y: .value(marker.name, 0))
                     .symbolSize(CGSize(width: 5, height: 5))
                     .foregroundStyle(ChartPalette.marker(marker.tone, in: theme.palette))
-                    .accessibilityLabel(marker.name)
-                    .accessibilityValue(Text(marker.date, format: .dateTime))
             }
         }
         .chartXAxis(.hidden)
@@ -1069,13 +1101,11 @@ private struct SampleChartPlot: View {
 }
 
 private struct SampleChartCanvas: View {
-    @Environment(\.self) private var environment
     let readings: SampleChartReadings
     let drawing: SampleChartDrawing
     private var data: SampleChartData { readings.data }
 
     var body: some View {
-        let accessibility = SampleChartAccessibility(readings: readings, environment: environment)
         Canvas { context, _ in
             let stroke = StrokeStyle(lineWidth: data.mode.isArea ? 1.25 : 1.5, lineCap: .round, lineJoin: .round)
             for (series, path) in zip(data.series, drawing.paths) {
@@ -1090,10 +1120,6 @@ private struct SampleChartCanvas: View {
                 context.fill(Path(ellipseIn: peak.bounds), with: .style(ChartPalette.color(data.series[peak.row.id].slot)))
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibility.label)
-        .accessibilityValue(accessibility.value)
-        .accessibilityChartDescriptor(accessibility)
         .allowsHitTesting(false)
     }
 }

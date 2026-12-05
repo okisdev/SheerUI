@@ -36,12 +36,8 @@ public struct Raincloud: View {
             ForEach(visible, id: \.self) { index in
                 let row = rows[index]
                 let data = distributions[index]
-                let summary = summary(for: data)
                 GridRow {
                     row.name.lineLimit(1).frame(maxWidth: 110, alignment: .leading).fixedSize(horizontal: true, vertical: false)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(row.name)
-                        .accessibilityValue(summary)
                     Canvas { context, size in
                         if let low, let high { data?.draw(in: context, width: size.width, domain: low...high, slot: row.slot) }
                     }
@@ -61,6 +57,15 @@ public struct Raincloud: View {
                     axis(low...high)
                 }
             }
+        }
+        .chartAccessibility(summary: chartSummary(visible.map { Text("\(rows[$0].name)\n\(summary(for: distributions[$0]))", bundle: .module) })) { strings in
+            ChartAccessibilityData(
+                yFormat: format,
+                series: visible.map { index in
+                    .init(
+                        name: strings.resolve(rows[index].name),
+                        points: distributions[index]?.descriptorPoints(from: rows[index].samples) ?? [])
+                })
         }
         .chartRowTooltips { index, _, _ in
             rows.indices.contains(index) ? summary(for: distributions[index]) : nil
@@ -135,12 +140,11 @@ final class RaincloudDistribution: Sendable {
         p75 = Self.percentile(0.75, in: sorted)
         p95 = Self.percentile(0.95, in: sorted)
 
-        let densityLimit = 2000
         let samples =
-            sorted.count <= densityLimit
+            sorted.count <= Self.densityLimit
             ? sorted
-            : (0..<densityLimit).map { index in
-                Self.percentile(Double(index) / Double(densityLimit - 1), in: sorted)
+            : (0..<Self.densityLimit).map { index in
+                Self.percentile(Double(index) / Double(Self.densityLimit - 1), in: sorted)
             }
         density = Self.kernelDensity(samples: samples, low: first, high: last)
 
@@ -151,6 +155,25 @@ final class RaincloudDistribution: Sendable {
             return CGPoint(x: sorted[Int(rank)], y: jitter)
         }
     }
+
+    func descriptorPoints(from samples: [Double]) -> [ChartAccessibilityData.Point] {
+        let limit = count > Self.densityLimit ? dots.count : count
+        var points: [ChartAccessibilityData.Point] = []
+        points.reserveCapacity(limit)
+        var rank = 0
+        var next = 0
+        for (index, value) in samples.enumerated() where value.isFinite {
+            if rank == next {
+                points.append(.init(x: Double(index + 1), y: value))
+                if points.count == limit { break }
+                next = Int((Double(points.count) * Double(count - 1) / Double(limit - 1)).rounded())
+            }
+            rank += 1
+        }
+        return points
+    }
+
+    private static let densityLimit = 2000
 
     private static func percentile(_ fraction: Double, in sorted: [Double]) -> Double {
         let rank = Double(sorted.count - 1) * fraction

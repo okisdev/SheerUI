@@ -285,6 +285,7 @@ public struct ChartFrame<Content: View>: View {
                         .padding(.top, Metrics.space16)
                 }
                 plot
+                    .environment(\.chartAccessibilityTitle, title)
                     .environment(\.chartLegendSelection, legend == nil ? selection : hidden)
                     .environment(\.chartHiddenSeries, legend == nil ? inheritedHidden : ChartLegend.validSelection(hidden.wrappedValue, count: count))
                     .environment(\.chartPlotHeight, height)

@@ -4,6 +4,16 @@ import Testing
 @testable import SheerUI
 
 struct RaincloudTests {
+    @Test func descriptorSamplesLargeDistributionsInInputOrder() throws {
+        let samples = [Double.nan] + (0..<5000).reversed().map(Double.init) + [.infinity]
+        let distribution = try #require(RaincloudDistribution(samples: samples))
+        let points = distribution.descriptorPoints(from: samples)
+        #expect(points.count == distribution.dots.count)
+        #expect(points.first?.x == 2 && points.last?.x == 5001)
+        #expect(points.map(\.x) == points.map(\.x).sorted())
+        #expect(points.allSatisfy { $0.y == samples[Int($0.x) - 1] })
+    }
+
     @Test func changingOneRowsSamplesReusesTheOtherDistribution() throws {
         let cache = RaincloudDistributions()
         var rows = [Raincloud.Row(name: "First", slot: 0, samples: [1, 3]), .init(name: "Second", slot: 1, samples: [5])]

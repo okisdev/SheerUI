@@ -99,6 +99,9 @@ public struct SwimlaneTimeline: View {
 
     private let lanes: [Lane]
     private let domain: ClosedRange<Date>
+    @Environment(\.locale) private var locale
+    @Environment(\.calendar) private var calendar
+    @Environment(\.timeZone) private var timeZone
     @Environment(\.theme) private var theme
     @Environment(\.pixelLength) private var pixel
     @Environment(\.chartHiddenSeries) private var hidden
@@ -109,25 +112,20 @@ public struct SwimlaneTimeline: View {
     }
 
     public var body: some View {
-        TimeChartRows(rows: lanes.visibleChartSeries(hiding: hidden), name: \.name, value: \.value, domain: domain) { lane, scale, point in
+        let visible = lanes.visibleChartSeries(hiding: hidden)
+        TimeChartRows(rows: visible, name: \.name, value: \.value, domain: domain) { lane, scale, point in
             switch lane.hit(at: point, scale: scale, pixel: pixel) {
             case .dot(let index): lane.dots[index].name
-            case .span(let index): Self.spanText(lane, index: index)
+            case .span(let index): spanText(lane, index: index)
             case nil: nil
             }
         } marks: { lane, scale, _ in
             ZStack {
                 ForEach(lane.spans.indices, id: \.self) { index in
-                    let span = lane.spans[index]
                     let frame = lane.spanFrame(index, scale: scale, pixel: pixel)
-                    let (interval, _) = Self.spanDetails(span.start..<span.end)
                     RoundedRectangle(cornerRadius: 3)
                         .fill(ChartPalette.color(lane.slot))
                         .frame(width: frame.width, height: frame.height)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityHint(Self.spanText(lane, index: index))
-                        .accessibilityLabel(lane.name)
-                        .accessibilityValue(interval)
                         .position(x: frame.midX, y: frame.midY)
                 }
                 ForEach(lane.dots.indices, id: \.self) { index in
@@ -136,33 +134,38 @@ public struct SwimlaneTimeline: View {
                         .frame(width: 6, height: 6)
                         .padding(3)
                         .contentShape(.rect)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(dot.name)
-                        .accessibilityValue(Text(dot.date, format: .dateTime))
                         .position(x: scale.x(dot.date), y: 14)
                 }
             }
             .transaction { $0.animation = nil }
         }
-    }
-
-    private static func spanText(_ lane: Lane, index: Int) -> Text {
-        let span = lane.spans[index]
-        let (interval, duration) = spanDetails(span.start..<span.end)
-        return Text("\(lane.name)\n\(interval) (\(duration))", bundle: .module)
-    }
-
-    private static func spanDetails(_ range: Range<Date>) -> (Text, Text) {
-        let seconds = range.upperBound.timeIntervalSince(range.lowerBound)
-        if seconds < 1 {
-            let stamp = Date.FormatStyle.dateTime.year().month().day().hour().minute().second().secondFraction(.fractional(3))
-            let endpoints = Text([range.lowerBound, range.upperBound], format: .list(memberStyle: stamp, type: .and))
-            let duration = Text(Duration.seconds(seconds), format: .units(allowed: [.milliseconds, .microseconds, .nanoseconds], maximumUnitCount: 1))
-            return (endpoints, duration)
+        .chartAccessibility(
+            summary: chartSummary(
+                visible.map { lane in
+                    let seconds = lane.spans.reduce(0) { $0 + $1.end.timeIntervalSince($1.start) }
+                    let reading = lane.value ?? chartDurationText(seconds) ?? Text("No data", bundle: .module)
+                    return Text("\(lane.name): \(reading)", bundle: .module)
+                })
+        ) { strings in
+            ChartAccessibilityData(
+                xAxis: .date, yFormat: strings.duration,
+                series: visible.map { lane in
+                    let name = strings.resolve(lane.name)
+                    let spans = lane.spans.map { span in
+                        let details = chartSpanDetails(span.start..<span.end, locale: locale, calendar: calendar, timeZone: timeZone)
+                        return ChartAccessibilityData.Point(
+                            x: span.start.timeIntervalSinceReferenceDate, y: span.end.timeIntervalSince(span.start),
+                            label: strings.localized("\(name)\n\(details.interval) (\(details.duration))"))
+                    }
+                    let dots = lane.dots.map { ChartAccessibilityData.Point(x: $0.date.timeIntervalSinceReferenceDate, label: strings.resolve($0.name)) }
+                    return .init(name: name, points: (spans + dots).sorted { $0.x < $1.x })
+                })
         }
-        return (
-            Text(range, format: .interval.year().month().day().hour().minute().second()),
-            Text(range, format: .components(style: .abbreviated, fields: [.day, .hour, .minute, .second]))
-        )
+    }
+
+    private func spanText(_ lane: Lane, index: Int) -> Text {
+        let span = lane.spans[index]
+        let details = chartSpanDetails(span.start..<span.end, locale: locale, calendar: calendar, timeZone: timeZone)
+        return Text("\(lane.name)\n\(details.interval) (\(details.duration))", bundle: .module)
     }
 }

@@ -66,6 +66,7 @@ private struct ScatterPlot<ID: Hashable>: View {
     private let y: Text
     private let xFormat: (Double) -> String
     private let yFormat: (Double) -> String
+    @Environment(\.locale) private var locale
     private let xAxis: ScatterAxis
     private let yAxis: ScatterAxis
 
@@ -88,8 +89,6 @@ private struct ScatterPlot<ID: Hashable>: View {
             PointMark(x: .value(x, xAxis.plotted(point.x)), y: .value(y, yAxis.plotted(point.y)))
                 .symbolSize(CGSize(width: 7, height: 7))
                 .foregroundStyle(ChartPalette.color(point.slot).opacity(0.8))
-                .accessibilityLabel(point.name)
-                .accessibilityValue(values(for: point))
         }
         .chartXScale(domain: xAxis.domain, range: .plotDimension(padding: 6), type: xAxis.logarithmic ? .log : .linear)
         .chartYScale(domain: yAxis.domain, range: .plotDimension(padding: 6), type: yAxis.logarithmic ? .log : .linear)
@@ -124,6 +123,29 @@ private struct ScatterPlot<ID: Hashable>: View {
                 .position(x: frame.midX, y: frame.midY)
                 .accessibilityHidden(true)
         }
+        .chartAccessibility(
+            summary: points.max { $0.y < $1.y }.map { Text("\($0.name)\n\(values(for: $0))", bundle: .module) } ?? Text("No data", bundle: .module)
+        ) { strings in
+            let xTitle = strings.resolve(x)
+            let yTitle = strings.resolve(y)
+            return ChartAccessibilityData(
+                xAxis: .number(xTitle, xFormat), yTitle: yTitle, yFormat: yFormat,
+                logX: xAxis.logarithmic ? xAxis.domain : nil, logY: yAxis.logarithmic ? yAxis.domain : nil,
+                series: Dictionary(grouping: points, by: \.slot).sorted { $0.key < $1.key }.map { slot, group in
+                    .init(
+                        name: strings.seriesName(slot),
+                        points: group.map { point in
+                            var label = strings.resolve(point.name)
+                            if xAxis.isFloored(point.x) || yAxis.isFloored(point.y) {
+                                let horizontal = xAxis.reading(point.x, format: xFormat, locale: strings.environment.locale)
+                                let vertical = yAxis.reading(point.y, format: yFormat, locale: strings.environment.locale)
+                                let values = strings.localized("\(xTitle): \(horizontal)\n\(yTitle): \(vertical)")
+                                label = strings.localized("\(label)\n\(values)")
+                            }
+                            return .init(x: xAxis.plotted(point.x), y: yAxis.plotted(point.y), label: label)
+                        })
+                })
+        }
         .transaction { $0.animation = nil }
     }
 
@@ -150,15 +172,8 @@ private struct ScatterPlot<ID: Hashable>: View {
     }
 
     private func values(for point: Point) -> Text {
-        func label(_ value: Double, axis: ScatterAxis, format: @escaping (Double) -> String) -> Text {
-            let reading = ChartAccessibilityText.deferred { format(value) }
-            if axis.isFloored(value) {
-                return Text("\(reading) (shown at axis floor)", bundle: .module)
-            }
-            return reading
-        }
-        let horizontal = label(point.x, axis: xAxis, format: xFormat)
-        let vertical = label(point.y, axis: yAxis, format: yFormat)
+        let horizontal = ChartAccessibilityText.deferred { [xAxis, xFormat, locale] in xAxis.reading(point.x, format: xFormat, locale: locale) }
+        let vertical = ChartAccessibilityText.deferred { [yAxis, yFormat, locale] in yAxis.reading(point.y, format: yFormat, locale: locale) }
         return Text("\(x): \(horizontal)\n\(y): \(vertical)", bundle: .module).monospacedDigit()
     }
 }
@@ -194,6 +209,11 @@ struct ScatterAxis {
             }
             ticks = ChartAxes.valueTicks(in: domain)
         }
+    }
+
+    func reading(_ value: Double, format: (Double) -> String, locale: Locale) -> String {
+        let reading = format(value)
+        return isFloored(value) ? String(localized: LocalizedStringResource("\(reading) (shown at axis floor)", locale: locale, bundle: .module)) : reading
     }
 
     func isFloored(_ value: Double) -> Bool { logarithmic && value <= 0 }

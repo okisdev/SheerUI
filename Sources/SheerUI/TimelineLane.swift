@@ -84,9 +84,22 @@ public struct TimelineLane: View {
             }
         }
         .frame(height: 14)
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isImage)
-        .accessibilityValue(summary)
+        .chartAccessibility(summary: summary) { strings in
+            let labels = Dictionary(uniqueKeysWithValues: runs.map { ($0.start, reading(for: $0)) })
+            let points = samples.map { sample in
+                ChartAccessibilityData.Point(
+                    x: sample.date.timeIntervalSinceReferenceDate, y: sample.value,
+                    label: sample.value == nil ? strings.localized("Not running") : labels[sample.date])
+            }
+            var series = [ChartAccessibilityData.Series(continuous: runs.count == 1 && runs.first?.samples.count == samples.count, points: points)]
+            if !marks.isEmpty {
+                series.append(
+                    .init(
+                        name: strings.localized("Date"),
+                        points: marks.map { .init(x: $0.date.timeIntervalSinceReferenceDate, label: strings.resolve($0.label)) }))
+            }
+            return ChartAccessibilityData(xAxis: .date, yFormat: format, series: series)
+        }
         .transaction { $0.animation = nil }
     }
 
@@ -141,25 +154,20 @@ public struct TimelineLane: View {
     }
 
     private var summary: Text {
+        let peak = runs.map(\.peak).max().map { Text("Maximum \(format($0))", bundle: .module) } ?? Text("Not running", bundle: .module)
+        return marks.isEmpty ? peak : chartSummary([peak, Text("\(marks.count) events", bundle: .module)])
+    }
+
+    private func reading(for run: Run) -> String {
         var localCalendar = calendar
         localCalendar.timeZone = timeZone
         var clock = Date.FormatStyle(locale: locale, calendar: localCalendar, timeZone: timeZone).hour().minute()
         if !localCalendar.isDate(domain.lowerBound, inSameDayAs: domain.upperBound) { clock = clock.year().month().day() }
-        let activity =
-            runs.isEmpty
-            ? Text("Not running", bundle: .module)
-            : ChartAccessibilityText.deferred {
-                runs.map { run in
-                    let start = clock.format(run.start)
-                    let end = clock.format(run.end)
-                    return String(localized: LocalizedStringResource("Running \(start) to \(end), peak \(format(run.peak))", locale: locale, bundle: .module))
-                }.joined(separator: "\n")
-            }
-        return marks.reduce(activity) { summary, mark in
-            let event = Text("\(mark.label)\n\(Text(mark.date, format: clock.second()))", bundle: .module)
-            return Text("\(summary)\n\(event)", bundle: .module)
-        }
+        return String(
+            localized: LocalizedStringResource(
+                "Running \(clock.format(run.start)) to \(clock.format(run.end)), peak \(format(run.peak))", locale: locale, bundle: .module))
     }
+
 }
 
 private extension EnvironmentValues {

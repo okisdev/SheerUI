@@ -47,13 +47,24 @@ public struct DivergingBars: View {
                         .accessibilityHidden(true)
                     Text(verbatim: format(layoutDirection == .leftToRight ? right : left))
                 }
-                .accessibilityElement(children: .combine)
             }
         }
         .lineLimit(1)
         .foregroundStyle(theme.palette.ink)
         .textRole(.rowMeta)
         .monospacedDigit()
+        .chartAccessibility(summary: rows.isEmpty ? Text("No data", bundle: .module) : Text("Maximum \(format(peak))", bundle: .module)) { strings in
+            ChartAccessibilityData(
+                xAxis: .categories(rows.map { strings.resolve($0.name) }), yFormat: format,
+                series: [
+                    .init(
+                        name: strings.localized("Left"), points: rows.enumerated().map { .init(x: Double($0.offset), y: nonnegativeValue($0.element.left)) }
+                    ),
+                    .init(
+                        name: strings.localized("Right"),
+                        points: rows.enumerated().map { .init(x: Double($0.offset), y: nonnegativeValue($0.element.right)) })
+                ])
+        }
         .transaction { $0.animation = nil }
     }
 }

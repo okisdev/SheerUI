@@ -39,17 +39,19 @@ public struct Meter: View {
     }
 
     public var body: some View {
+        let hidden = hiddenSeries.contains(0)
         GeometryReader { geometry in
             Capsule()
                 .fill(warning ? AnyShapeStyle(theme.palette.warning) : theme.palette.accentStyle)
-                .frame(width: hiddenSeries.contains(0) ? 0 : geometry.size.width * clampedFraction(value))
+                .frame(width: hidden ? 0 : geometry.size.width * clampedFraction(value))
         }
         .frame(height: theme.density.length(Metrics.space4))
         .background(theme.palette.control, in: .capsule)
         .clipShape(.capsule)
-        .accessibilityElement(children: .ignore)
-        .accessibilityValue(Text(clampedFraction(value), format: .percent))
-        .accessibilityHidden(hiddenSeries.contains(0))
+        .chartAccessibility(summary: hidden ? Text("No data", bundle: .module) : Text(clampedFraction(value), format: .percent)) { strings in
+            ChartAccessibilityData(
+                yFormat: strings.percent.format, series: hidden ? [] : [.init(points: [.init(x: 1, y: clampedFraction(value))])])
+        }
         .transaction { $0.animation = nil }
     }
 }
@@ -71,16 +73,17 @@ public struct ShareBar: View {
     }
 
     public var body: some View {
+        let hidden = hiddenSeries.contains(0)
         GeometryReader { geometry in
             RoundedRectangle(cornerRadius: 2)
                 .fill(slot.map(ChartPalette.color) ?? theme.palette.accentStyle)
-                .frame(width: hiddenSeries.contains(0) ? 0 : geometry.size.width * fraction)
+                .frame(width: hidden ? 0 : geometry.size.width * fraction)
         }
         .frame(width: theme.density.length(Metrics.meterWidth), height: 4)
         .background(theme.palette.ink.opacity(0.045), in: .rect(cornerRadius: 2))
-        .accessibilityElement(children: .ignore)
-        .accessibilityValue(Text(fraction, format: .percent))
-        .accessibilityHidden(hiddenSeries.contains(0))
+        .chartAccessibility(summary: hidden ? Text("No data", bundle: .module) : Text(fraction, format: .percent)) { strings in
+            ChartAccessibilityData(yFormat: strings.percent.format, series: hidden ? [] : [.init(points: [.init(x: 1, y: fraction)])])
+        }
         .transaction { $0.animation = nil }
     }
 }
@@ -156,6 +159,27 @@ public struct RankedBars: View {
             }
         }
         .textRole(.rowMeta)
+        .chartAccessibility(
+            summary: chartSummary(visible.map { Text("\(rows[$0].name): \(rows[$0].value)", bundle: .module) })
+        ) { strings in
+            ChartAccessibilityData(
+                xAxis: .categories(indices.map { strings.resolve(rows[$0].name) }), yFormat: strings.percent.format,
+                series: [
+                    .init(
+                        points: indices.enumerated().map { offset, index in
+                            .init(x: Double(offset), y: clampedFraction(rows[index].fraction), label: strings.resolve(rows[index].value))
+                        })
+                ])
+        }
+        .accessibilityActions {
+            if overflow > 0 {
+                Button {
+                    expanded.toggle()
+                } label: {
+                    expanded ? Text("Collapse", bundle: .module) : Text("Show \(overflow) more", bundle: .module)
+                }
+            }
+        }
         .transaction { $0.animation = nil }
     }
 
@@ -242,6 +266,24 @@ public struct CapacityPart {
 
     public init(name: LocalizedStringKey, slot: Int, value: Double) {
         self.init(name: Text(name), slot: slot, value: value)
+    }
+}
+
+extension Array where Element == CapacityPart {
+    func readings(segments: [CapacitySegment], hiding hidden: Set<Int>, format: ((Double) -> String)? = nil) -> [Text] {
+        guard !segments.isEmpty else { return [] }
+        let visible = visibleChartSeries(hiding: hidden)
+        if visible.count <= CapacitySegment.coloredCount {
+            return visible.map { part in
+                let value = nonnegativeValue(part.value)
+                let reading = format.map { Text(verbatim: $0(value)) } ?? Text(value, format: .number)
+                return Text("\(part.name): \(reading)", bundle: .module)
+            }
+        }
+        return segments.map { segment in
+            let reading = format.map(segment.formattedValue) ?? Text(segment.value, format: .number)
+            return Text("\(segment.name(in: self)): \(reading)", bundle: .module)
+        }
     }
 }
 
@@ -335,9 +377,12 @@ public struct CapacityBar: View {
         .frame(height: Metrics.space12)
         .background(theme.palette.ink.opacity(0.045))
         .clipShape(.rect(cornerRadius: Metrics.space4))
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isImage)
-        .accessibilityValue(Text(clampedFraction(segments.reduce(0) { $0 + $1.fraction }), format: .percent))
+        .chartAccessibility(
+            summary: chartSummary(
+                [Text(clampedFraction(segments.reduce(0) { $0 + $1.fraction }), format: .percent)] + parts.readings(segments: segments, hiding: hiddenSeries))
+        ) { strings in
+            ChartAccessibilityData(parts: parts.visibleChartSeries(hiding: hiddenSeries), strings: strings)
+        }
         .transaction { $0.animation = nil }
     }
 }
@@ -386,5 +431,17 @@ public struct CapacityLegend: View {
         .foregroundStyle(theme.palette.ink)
         .textRole(.rowMeta)
         .transaction { $0.animation = nil }
+    }
+}
+
+extension ChartAccessibilityData {
+    @MainActor init(parts: [CapacityPart], strings: ChartDescriptorStrings, format: ((Double) -> String)? = nil, unused: Double? = nil) {
+        var names = parts.map { strings.resolve($0.name) }
+        var points = parts.enumerated().map { Point(x: Double($0.offset), y: nonnegativeValue($0.element.value)) }
+        if let unused {
+            names.append(strings.localized("Unused"))
+            points.append(Point(x: Double(points.count), y: min(unused, .greatestFiniteMagnitude)))
+        }
+        self.init(xAxis: .categories(names), yFormat: format, series: [.init(points: points)])
     }
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.10
+
+- every chart is one accessibility element: its label is the chart's title (or its summary when it has none), its value is the key reading, and an `AXChartDescriptor` built on demand carries every plotted point, so VoiceOver keeps the audio graph and data table while an accessibility client no longer resolves a label per bar, run or dot; switching between pages of charts takes about 40% less main thread time and its longest stall drops from about 250 ms to 50 ms
+- selectable charts (`Sparkbar`, `DotTimeline`) move a focused mark with increment and decrement, announce only that mark, and select it on press
+- `DonutChart`, `Waffle`, `CapacityBar` and `RankedBars` read each part's name and value, `DonutChart` includes unused capacity, and expanding `RankedBars` changes what is read
+- chart descriptors keep the names a caller gives series, references and forecasts, resolved in the view's locale, and `Scatter` keeps its log scale
+
 ## 0.1.9
 
 - `Sparkbar` describes each bar only when an assistive technology reads it, so a 72 bar sparkbar lays out in about 72 ms instead of about 135 ms while accessibility is on

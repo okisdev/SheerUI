@@ -61,7 +61,7 @@ public struct WeekHeatmap: View {
                             HStack(spacing: 2) {
                                 if !hidden.contains(0) {
                                     ForEach(0..<24) { hour in
-                                        HeatmapCell(color: ChartPalette.heatmap(rows[row][hour], scale: scale, in: theme.palette), reading: reading(row, hour))
+                                        HeatmapCell(color: ChartPalette.heatmap(rows[row][hour], scale: scale, in: theme.palette))
                                     }
                                 }
                             }
@@ -80,6 +80,17 @@ public struct WeekHeatmap: View {
             .textRole(.caption)
             .foregroundStyle(theme.palette.secondaryInk)
             HeatmapStatus(empty: scale.steps.isEmpty && !hidden.contains(0))
+        }
+        .chartAccessibility(summary: scale.summary(hidden: hidden.contains(0), format: format)) { _ in
+            ChartAccessibilityData(
+                xAxis: .categories(Array(times.dropLast())), yFormat: format,
+                series: hidden.contains(0) || scale.steps.isEmpty
+                    ? []
+                    : rows.enumerated().map { row, hours in
+                        .init(
+                            name: fullWeekdays[(calendar.firstWeekday - 1 + row) % 7],
+                            points: hours.enumerated().map { .init(x: Double($0.offset), y: $0.element) })
+                    })
         }
         .transaction { $0.animation = nil }
     }
@@ -165,6 +176,16 @@ public struct ActivityCalendar: View {
             .frame(height: headerHeight + 2 + 7 * 14 + 6 * 2)
             HeatmapStatus(empty: scale.steps.isEmpty && !hidden.contains(0))
         }
+        .chartAccessibility(summary: scale.summary(hidden: hidden.contains(0), format: format)) { _ in
+            let days = weeks.flatMap { $0.days.compactMap { $0 } }
+            return ChartAccessibilityData(
+                xAxis: .date, yFormat: format,
+                series: hidden.contains(0) || scale.steps.isEmpty
+                    ? []
+                    : [
+                        .init(points: days.map { .init(x: $0.date.timeIntervalSinceReferenceDate, y: $0.value) })
+                    ])
+        }
         .transaction { $0.animation = nil }
     }
 
@@ -195,7 +216,7 @@ public struct ActivityCalendar: View {
                     ForEach(0..<7) { row in
                         if let day = week.days[row] {
                             HeatmapCell(
-                                color: ChartPalette.heatmap(day.value, scale: scale, in: theme.palette), reading: reading(day), today: day.date == today
+                                color: ChartPalette.heatmap(day.value, scale: scale, in: theme.palette), today: day.date == today
                             )
                             .frame(width: size, height: size)
                         } else {
@@ -254,6 +275,11 @@ private func heatmapMean(_ samples: [(date: Date, value: Double?)]) -> Double? {
 struct HeatmapScale {
     let steps: [Double: Int]
 
+    func summary(hidden: Bool, format: (Double) -> String) -> Text {
+        guard !hidden, let peak = steps.keys.max() else { return Text("No data", bundle: .module) }
+        return Text("Maximum \(format(peak))", bundle: .module)
+    }
+
     init(values: [Double?]) {
         let sorted = values.compactMap { $0 }.sorted()
         var steps: [Double: Int] = [:]
@@ -292,7 +318,6 @@ private struct HeatmapReading {
 struct HeatmapCell: View {
     @Environment(\.theme) private var theme
     let color: Color
-    fileprivate let reading: HeatmapReading
     var today = false
 
     static func hit(at point: CGPoint, cellWidth: CGFloat, cellHeight: CGFloat, columns: Int) -> (row: Int, column: Int)? {
@@ -307,9 +332,6 @@ struct HeatmapCell: View {
         shape.fill(color)
             .overlay { if today { shape.strokeBorder(theme.palette.ink.opacity(0.4), lineWidth: 1) } }
             .contentShape(.rect)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(ChartAccessibilityText.deferred(reading.label))
-            .accessibilityValue(ChartAccessibilityText.deferred { reading.detail })
     }
 }
 
