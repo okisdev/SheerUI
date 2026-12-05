@@ -40,6 +40,24 @@ struct PartChartTests {
         #expect(wide.colorAt(x: 120 * 4, y: 40 * 4)?.alphaComponent == 1)
     }
 
+    @MainActor @Test func donutWithoutLedgerIsASquareRingThatFollowsASharedHighlight() throws {
+        func render(highlighting slot: Int?) throws -> NSBitmapImageRep {
+            let chart = DonutChart(parts: parts([1, 1]), format: { $0.formatted() }, ledger: false)
+                .chartHighlightedSlot(.constant(slot))
+                .theme { $0.palette.kinds = [.red, .blue] }
+            let renderer = ImageRenderer(content: chart.frame(width: 200))
+            renderer.scale = 2
+            return NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+        }
+        let plain = try render(highlighting: nil)
+        #expect(plain.pixelsHigh == 2 * 200)
+        let first = try #require(plain.colorAt(x: 2 * 190, y: 2 * 100))
+        #expect(first.alphaComponent == 1)
+        let dimmed = try #require(try render(highlighting: 1).colorAt(x: 2 * 190, y: 2 * 100))
+        #expect(dimmed != first)
+        #expect(try render(highlighting: 0).colorAt(x: 2 * 190, y: 2 * 100) == first)
+    }
+
     @Test func waffleAssignsLargestRemaindersAndBreaksTiesInOrder() {
         let data = WaffleData(parts: parts([40.7, 20.2, 9.8]), total: 100)
         #expect(data.dots.count == 100)

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.12
+
+- `DonutChart(ledger: false)` draws the ring alone, centered at the width it is given, for a page that already lists the parts beside it
+- `chartHighlightedSlot(_:)` shares the palette slot under the pointer between part charts and anything else that lists the same parts, so hovering a ring segment marks its row and hovering the row marks the segment
+- `ChartReading` and `ChartLegend` values roll from one number to the next when they change, and a legend following the pointer eases between readings unless Reduce Motion is on
+- a page header draws its own ground with a short fade into the room under it, so content scrolling up passes under the title on every visit to the page instead of running through it once the page is shown again; the system's top scroll edge effect, which drew a line under the header, is off under page headers
+- a page title's capitals start as far from the top edge as the page's content does from the side
+- a drill page no longer clips the root page to the window's bounds after it closes, which cut off the trailing and bottom edges of a page whose content overflows its frame
+
 ## 0.1.11
 
 - `MonthCalendar(selection:minimum:maximum:)` takes a `maximum` day: later days cannot be chosen and the next month button stops at its month

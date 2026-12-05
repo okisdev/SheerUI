@@ -125,16 +125,6 @@ struct DrillScope<Value: Equatable>: ViewModifier {
     }
 }
 
-private struct DrillViewport: Shape {
-    var coverage: CGFloat
-    var animatableData: CGFloat {
-        get { coverage }
-        set { coverage = newValue }
-    }
-
-    func path(in rect: CGRect) -> Path { coverage >= 1 ? Path() : Path(rect) }
-}
-
 struct DrillStack<Root: View, Detail: View>: View {
     let showsDetail: Bool
     let back: () -> Void
@@ -166,7 +156,6 @@ struct DrillStack<Root: View, Detail: View>: View {
                 .environment(\.drillSourceSide, .root(showsDetail: showsDetail))
                 .offset(x: showsDetail ? motion.rowOffset : 0)
                 .opacity(showsDetail ? 0 : 1)
-                .clipShape(DrillViewport(coverage: showsDetail ? 1 : 0))
                 .disabled(showsDetail)
                 .allowsHitTesting(!showsDetail)
                 .accessibilityHidden(showsDetail)
