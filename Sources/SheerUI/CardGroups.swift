@@ -1,8 +1,14 @@
 import SwiftUI
 
-/// Rows on the faint group fill with the card's inset, parted by hairlines: each view the content yields is one row, so a row that
-/// draws nothing takes no divider. With `dividers: false` the content is one block, such as a chart or a figure.
+extension EnvironmentValues {
+    /// Whether the view stands inside a `CardGroup`, which already insets its rows, so a row does not inset itself again.
+    @Entry var insideCard = false
+}
+
+/// Rows on the group fill with the card's inset, parted by hairlines: each view the content yields is one row, so a row that draws
+/// nothing takes no divider. With `dividers: false` the content is one block, such as a chart or a figure.
 public struct CardGroup<Content: View>: View {
+    @Environment(\.theme) private var theme
     let dividers: Bool
     let content: Content
 
@@ -16,7 +22,7 @@ public struct CardGroup<Content: View>: View {
             if dividers {
                 Group(subviews: content) { rows in
                     ForEach(rows) { row in
-                        if row.id != rows.first?.id { Rectangle().fill(.hairline).frame(height: 1) }
+                        if row.id != rows.first?.id { Rectangle().fill(theme.palette.hairline).frame(height: 1) }
                         row
                     }
                 }
@@ -24,26 +30,31 @@ public struct CardGroup<Content: View>: View {
                 content
             }
         }
-        .padding(.horizontal, Metrics.cardInset)
+        .environment(\.insideCard, true)
+        .padding(.horizontal, theme.density.length(Metrics.cardInset))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.groupFill, in: .rect(cornerRadius: Metrics.cardRadius, style: .continuous))
+        .background(theme.palette.group, in: .rect(cornerRadius: theme.radius.card, style: .continuous))
     }
 }
 
 /// The quiet name over a card, starting where the card's content starts.
 public struct CardLabel: View {
+    @Environment(\.theme) private var theme
     let text: Text
 
     public init(_ text: Text) { self.text = text }
     public init(_ text: LocalizedStringKey) { self.text = Text(text) }
 
     public var body: some View {
-        text.font(.subheadline.weight(.medium)).foregroundStyle(.secondary).padding(.leading, Metrics.cardInset).accessibilityAddTraits(.isHeader)
+        text.font(.subheadline.weight(.medium)).foregroundStyle(theme.palette.secondaryInk)
+            .padding(.leading, theme.density.length(Metrics.cardInset))
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
 /// A section of a page of cards: its quiet name over its content, an action for the whole section at the end of the name.
 public struct CardSection<Accessory: View, Content: View>: View {
+    @Environment(\.theme) private var theme
     let title: Text
     let accessory: Accessory
     let content: Content
@@ -59,11 +70,14 @@ public struct CardSection<Accessory: View, Content: View>: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.space8) {
+        VStack(alignment: .leading, spacing: theme.density.length(Metrics.space8)) {
             HStack(alignment: .firstTextBaseline) {
                 CardLabel(title)
-                Spacer(minLength: Metrics.space8)
-                accessory.font(.subheadline.weight(.medium)).buttonStyle(.borderless).padding(.trailing, Metrics.cardInset)
+                Spacer(minLength: theme.density.length(Metrics.space8))
+                if Accessory.self != EmptyView.self {
+                    accessory.font(.subheadline.weight(.medium)).buttonStyle(.borderless)
+                        .padding(.trailing, theme.density.length(Metrics.cardInset))
+                }
             }
             content
         }
@@ -82,18 +96,21 @@ extension CardSection where Accessory == EmptyView {
 
 /// The note under a card, inset to the card's content.
 public struct CardNote: View {
+    @Environment(\.theme) private var theme
     let text: Text
 
     public init(_ text: Text) { self.text = text }
     public init(_ text: LocalizedStringKey) { self.text = Text(text) }
 
     public var body: some View {
-        text.font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.horizontal, Metrics.cardInset)
+        text.textRole(.rowMeta).foregroundStyle(theme.palette.secondaryInk).fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, theme.density.length(Metrics.cardInset))
     }
 }
 
-/// A fact in a card: its name on the left, its value on the right, quiet unless `tone` marks it as a problem. A value too long to
-/// sit beside its name goes under it, whole, rather than cut.
+/// A fact in a card: its name on the left, its value on the right, quiet unless `tone` marks it as a problem. A value too wide to
+/// sit beside its name goes under it, whole, rather than cut; a value of several lines keeps them all. It is a labeled content, so
+/// VoiceOver reads the name with a value that is text and still reaches each control in a value that holds some.
 public struct FactLine<Value: View>: View {
     let label: Text
     let tone: Color?
@@ -110,22 +127,35 @@ public struct FactLine<Value: View>: View {
     }
 
     public var body: some View {
+        LabeledContent {
+            value
+        } label: {
+            label
+        }
+        .labeledContentStyle(FactLineStyle(tone: tone))
+    }
+}
+
+private struct FactLineStyle: LabeledContentStyle {
+    @Environment(\.theme) private var theme
+    let tone: Color?
+
+    func makeBody(configuration: Configuration) -> some View {
+        let value = configuration.content.foregroundStyle(tone.map { AnyShapeStyle($0) } ?? AnyShapeStyle(theme.palette.secondaryInk))
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                label.foregroundStyle(.primary).fixedSize()
-                Spacer(minLength: Metrics.space8)
-                toned.lineLimit(1).fixedSize()
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                configuration.label.foregroundStyle(theme.palette.ink).fixedSize()
+                Spacer(minLength: theme.density.length(Metrics.space8))
+                value.multilineTextAlignment(.trailing).fixedSize()
             }
+            .padding(.vertical, 6)
             VStack(alignment: .leading, spacing: 2) {
-                label.foregroundStyle(.primary)
-                toned.font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                configuration.label.foregroundStyle(theme.palette.ink)
+                value.font(.subheadline).fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.vertical, Metrics.space8)
+            .padding(.vertical, theme.density.length(Metrics.space8))
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .padding(.vertical, 2)
-        .accessibilityElement(children: .combine)
     }
-
-    private var toned: some View { value.foregroundStyle(tone.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary)) }
 }

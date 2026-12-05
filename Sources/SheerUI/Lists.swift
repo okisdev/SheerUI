@@ -139,7 +139,12 @@ public struct GroupedList<Content: View>: View {
 
     @Environment(\.inGroupedList) private var nested
 
+    /// A list's groups inset their rows already, so a row such as `EmptyLine` does not inset itself again.
     public var body: some View {
+        list.environment(\.insideCard, true)
+    }
+
+    @ViewBuilder private var list: some View {
         if nested {
             VStack(alignment: .leading, spacing: theme.density.length(Metrics.space18)) { content }
         } else {
@@ -464,6 +469,7 @@ public struct LazyRows<Data: RandomAccessCollection, Row: View>: View where Data
 /// One meta line where rows would be, such as when a search matches nothing; on a phone, the one line of an empty card.
 public struct EmptyLine: View {
     @Environment(\.theme) private var theme
+    @Environment(\.insideCard) private var insideCard
     let text: Text
 
     public init(text: Text) {
@@ -476,10 +482,11 @@ public struct EmptyLine: View {
 
     public var body: some View {
         #if os(iOS)
-        // On a phone the line stands in a card's place of rows: as tall as a row, inset like one by the card around it.
-        text.font(.subheadline).foregroundStyle(theme.palette.secondaryInk).fixedSize(horizontal: false, vertical: true)
+        // On a phone the line stands where a card's rows would be, as tall as a row; a card insets it, elsewhere it insets itself.
+        text.textRole(.rowMeta).foregroundStyle(theme.palette.secondaryInk).fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .padding(.vertical, 6)
+            .padding(.vertical, 3)
+            .padding(.horizontal, insideCard ? 0 : theme.density.length(Metrics.pageInset))
         #else
         text
             .textRole(.rowMeta)
