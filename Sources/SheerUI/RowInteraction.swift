@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import SwiftUI
 
 struct RowInteraction {
@@ -56,20 +58,23 @@ struct RowSurface: ViewModifier {
                     fill
                 }
             }
-            .background {
-                if state.hovering && buttonPressed == nil && listRole != .static {
-                    RowPressTracking(pressed: $pressed)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                        .onDisappear { pressed = false }
-                }
+            #if os(macOS)
+        .background {
+            if state.hovering && buttonPressed == nil && listRole != .static {
+                RowPressTracking(pressed: $pressed)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .onDisappear { pressed = false }
             }
+        }
+            #endif
             .contentShape(shape)
             .onHover { hovering = $0 }
             .animation(theme.motion.easeOut(theme.motion.hover, reduceMotion: reduceMotion), value: hovering)
     }
 }
 
+#if os(macOS)
 private struct RowPressTracking: NSViewRepresentable {
     @Binding var pressed: Bool
 
@@ -97,6 +102,8 @@ private struct RowPressTracking: NSViewRepresentable {
     }
 }
 
+#endif
+
 struct RowCommandVisibility: ViewModifier {
     @Environment(\.rowInteraction) private var interaction
     let commands: Bool
@@ -104,7 +111,11 @@ struct RowCommandVisibility: ViewModifier {
     var hasActions = true
 
     func body(content: Content) -> some View {
+        #if os(macOS)
         let visible = commands == (hasActions && (interaction.hovering || active))
+        #else
+        let visible = commands == hasActions
+        #endif
         content
             .opacity(visible ? 1 : 0)
             .allowsHitTesting(visible)

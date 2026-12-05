@@ -118,6 +118,7 @@ public struct ActionBarButton: View {
     }
 }
 
+#if os(macOS)
 /// More commands in an action bar, behind a round glyph as tall as the bar's buttons so its curve follows the bar's.
 public struct ActionBarMenu<Content: View>: View {
     private let title: Text
@@ -153,3 +154,4 @@ public struct ActionBarMenu<Content: View>: View {
         .accessibilityLabel(title)
     }
 }
+#endif

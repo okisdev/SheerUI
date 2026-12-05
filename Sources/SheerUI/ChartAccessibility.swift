@@ -1,5 +1,8 @@
 import Accessibility
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 struct ChartAccessibilityText: FormatStyle {
     final class Reading: Equatable {
@@ -31,7 +34,11 @@ struct ChartAccessibilityEnvironment: Equatable {
 @MainActor
 final class ChartDescriptorStrings {
     let environment: ChartAccessibilityEnvironment
+    #if os(macOS)
     private var host: NSHostingView<Label>?
+    #else
+    private var host: UIHostingController<Label>?
+    #endif
     private var last: (Text, String)?
 
     init(_ environment: ChartAccessibilityEnvironment) { self.environment = environment }
@@ -60,12 +67,25 @@ final class ChartDescriptorStrings {
     func resolve(_ text: Text) -> String {
         if let last, last.0 == text { return last.1 }
         let label = Label(text: text, environment: environment)
+        #if os(macOS)
         if let host {
             host.rootView = label
         } else {
             host = NSHostingView(rootView: label)
         }
         let value = (host?.accessibilityChildren()?.first as AnyObject?)?.accessibilityLabel?() ?? ""
+        #else
+        if let host {
+            host.rootView = label
+        } else {
+            host = UIHostingController(rootView: label)
+        }
+        let view = host?.view
+        view?.bounds.size = CGSize(width: 1, height: 1)
+        view?.layoutIfNeeded()
+        let element = (view?.accessibilityElements?.first ?? view?.accessibilityElement(at: 0)) as? NSObject
+        let value = element?.accessibilityLabel ?? view?.accessibilityLabel ?? ""
+        #endif
         last = (text, value)
         return value
     }

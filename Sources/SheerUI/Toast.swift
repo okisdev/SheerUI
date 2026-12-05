@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import Observation
 import SwiftUI
 
@@ -31,8 +35,12 @@ public final class Toasts {
 /// Copies text and says so with a toast.
 public enum Clipboard {
     @MainActor public static func copy(_ text: String, toast title: String? = nil) {
+        #if os(macOS)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+        #else
+        UIPasteboard.general.string = text
+        #endif
         Toasts.shared.show(title ?? String(localized: "Copied", bundle: .module), systemImage: "doc.on.doc.fill")
     }
 }
@@ -64,14 +72,22 @@ extension View {
 private struct ToastHost: View {
     let placement: ToastPlacement
     @Environment(\.theme) var theme
+    #if os(macOS)
     @Environment(\.controlActiveState) private var activeState
+    private var isActive: Bool { activeState == .key }
+    private var topInset: CGFloat { Metrics.titlebarHeight }
+    #else
+    @Environment(\.scenePhase) private var scenePhase
+    private var isActive: Bool { scenePhase == .active }
+    private var topInset: CGFloat { 0 }
+    #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var toasts = Toasts.shared
 
     var body: some View {
         let length = theme.density.length
         ZStack {
-            if activeState == .key, let toast = toasts.current {
+            if isActive, let toast = toasts.current {
                 HStack(spacing: length(Metrics.space8)) {
                     Image(systemName: toast.systemImage)
                         .foregroundStyle(theme.palette.secondaryInk)
@@ -91,7 +107,7 @@ private struct ToastHost: View {
             }
         }
         .padding(.horizontal, placement.alignment.horizontal == .center ? 0 : length(Metrics.space28))
-        .padding(placement.edge == .top ? .top : .bottom, length(Metrics.space28) + (placement.edge == .top ? Metrics.titlebarHeight : 0))
+        .padding(placement.edge == .top ? .top : .bottom, length(Metrics.space28) + (placement.edge == .top ? topInset : 0))
         .animation(
             reduceMotion ? .easeOut(duration: theme.motion.hover * (5 / 6)) : .spring(duration: theme.motion.fold * 1.5, bounce: 0), value: toasts.current
         )

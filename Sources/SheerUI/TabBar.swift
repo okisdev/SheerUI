@@ -1,0 +1,114 @@
+#if os(iOS)
+import SwiftUI
+
+/// A phone's places as glyphs along the bottom of the screen, on the page's own ground: the chosen one sits on a filled capsule,
+/// the rest are in secondary ink, with no band, label or glass, because the content is the brightest thing on screen.
+public struct IconTabBar<Value: Hashable>: View {
+    public struct Item {
+        let value: Value
+        let title: Text
+        let systemImage: String
+
+        public init(_ value: Value, title: Text, systemImage: String) {
+            self.value = value
+            self.title = title
+            self.systemImage = systemImage
+        }
+    }
+
+    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var width: CGFloat = 0
+    @State private var dragX: CGFloat?
+    private let items: [Item]
+    @Binding private var selected: Value
+    private let reselect: ((Value) -> Void)?
+
+    /// `reselect` hears a tap on the place already chosen, which by the platform's convention returns that place to its start.
+    public init(_ items: [Item], selection: Binding<Value>, reselect: ((Value) -> Void)? = nil) {
+        self.items = items
+        _selected = selection
+        self.reselect = reselect
+    }
+
+    private func select(_ value: Value) {
+        withAnimation(reduceMotion ? nil : .spring(duration: 0.25, bounce: 0)) {
+            selected = value
+            dragX = nil
+        }
+    }
+
+    private var slot: CGFloat { items.isEmpty ? 0 : width / CGFloat(items.count) }
+
+    private func index(at x: CGFloat) -> Int {
+        guard slot > 0 else { return 0 }
+        return min(items.count - 1, max(0, Int(x / slot)))
+    }
+
+    public var body: some View {
+        let selectedIndex = items.firstIndex { $0.value == selected } ?? 0
+        // The capsule rides under the finger while it slides, and rests on the chosen place otherwise.
+        let center = dragX.map { min(max($0, slot / 2), width - slot / 2) } ?? slot * (CGFloat(selectedIndex) + 0.5)
+        let lit = dragX.map(index(at:)) ?? selectedIndex
+        HStack(spacing: 0) {
+            ForEach(items.indices, id: \.self) { index in
+                let item = items[index]
+                Image(systemName: item.systemImage)
+                    .symbolVariant(.fill)
+                    .font(.system(.title3, weight: .medium))
+                    .foregroundStyle(index == lit ? theme.palette.ink : theme.palette.secondaryInk)
+                    .frame(width: Metrics.tabItemWidth, height: Metrics.tabItemHeight)
+                    .frame(maxWidth: .infinity)
+                    .contentShape(.rect)
+                    .accessibilityElement()
+                    .accessibilityLabel(item.title)
+                    .accessibilityAddTraits(item.value == selected ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction { item.value == selected ? reselect?(item.value) : select(item.value) }
+                    .help(item.title)
+            }
+        }
+        .background(alignment: .leading) {
+            if width > 0 {
+                Capsule().fill(theme.palette.selected)
+                    .frame(width: Metrics.tabItemWidth, height: Metrics.tabItemHeight)
+                    .offset(x: center - Metrics.tabItemWidth / 2)
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.width
+        } action: {
+            width = $0
+        }
+        // One gesture takes both taps and slides, because a button under a slide still fires when the finger lifts near it and
+        // sends the selection back to where the slide began.
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { drag in
+                    guard slot > 0, dragX != nil || abs(drag.translation.width) > Metrics.space4 else { return }
+                    dragX = drag.location.x
+                }
+                .onEnded { drag in
+                    guard slot > 0 else { return }
+                    let under = index(at: drag.location.x)
+                    // A release lands on the place under the finger; a quick throw carries on to the next place in its direction,
+                    // never further, so a fast slide that stops on a place stays there.
+                    let ahead = index(at: drag.location.x + drag.velocity.width * Metrics.tabThrowLookahead)
+                    let target = min(under + 1, max(under - 1, ahead))
+                    if dragX == nil, items[under].value == selected { reselect?(selected) }
+                    select(items[dragX == nil ? under : target].value)
+                }
+        )
+        .padding(.horizontal, Metrics.space16)
+        .padding(.top, Metrics.space8)
+        .background(theme.palette.sheet)
+        .background(alignment: .top) {
+            // Content scrolling down to the bar fades into it rather than being cut at its edge.
+            LinearGradient(colors: [theme.palette.sheet.opacity(0), theme.palette.sheet], startPoint: .top, endPoint: .bottom)
+                .frame(height: Metrics.space24)
+                .offset(y: -Metrics.space24)
+                .allowsHitTesting(false)
+        }
+        .sensoryFeedback(.selection, trigger: lit)
+    }
+}
+#endif

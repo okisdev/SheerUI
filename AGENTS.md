@@ -1,6 +1,6 @@
 # SheerUI
 
-A public, product agnostic component library; README.md is the catalog for people.
+A public, product agnostic component library; README.md is the catalog for people, and DESIGN.md holds the rules a surface built with it keeps, read before building or changing one.
 
 ## Commands
 

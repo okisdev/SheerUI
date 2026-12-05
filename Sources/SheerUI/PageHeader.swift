@@ -77,7 +77,9 @@ public struct PageHeader<Trailing: View>: View {
         .padding(.trailing, length(Metrics.pageInset))
         .padding(.top, length(Metrics.pageTop))
         .background(alignment: .top) { if !inWindow { ground } }
+        #if os(macOS)
         .background { WindowDragArea() }
+        #endif
     }
 
     /// The sheet behind the header, fading out across the room under it, so content scrolling up passes under the header instead

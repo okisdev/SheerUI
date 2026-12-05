@@ -1,11 +1,22 @@
-import AppKit
 import SwiftUI
+
+#if os(macOS)
+import AppKit
+typealias AvatarImage = NSImage
+#else
+import UIKit
+typealias AvatarImage = UIImage
+#endif
 
 /// A person's picture, or their initials on a hue that stays with their name. A dot at its foot can carry their state.
 public struct Avatar: View {
     public enum Source {
         case url(URL)
+        #if os(macOS)
         case image(NSImage)
+        #else
+        case image(UIImage)
+        #endif
     }
 
     public enum Shape: Sendable { case roundedSquare, circle }
@@ -17,7 +28,7 @@ public struct Avatar: View {
     private let badge: Color?
     @Environment(\.theme) private var theme
     @Environment(\.displayScale) private var displayScale
-    @State private var loaded: (url: URL, image: NSImage)?
+    @State private var loaded: (url: URL, image: AvatarImage)?
 
     public init(_ name: String, source: Source? = nil, size: CGFloat = 24, shape: Shape = .roundedSquare, badge: Color? = nil) {
         self.name = name
@@ -32,10 +43,12 @@ public struct Avatar: View {
         let image = picture
         ZStack {
             if let image {
-                Image(nsImage: image)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFill()
+                #if os(macOS)
+                let picture = Image(nsImage: image)
+                #else
+                let picture = Image(uiImage: image)
+                #endif
+                picture.resizable().interpolation(.high).scaledToFill()
             } else {
                 fallbackColor
                 Text(verbatim: Self.initials(for: name))
@@ -79,7 +92,7 @@ public struct Avatar: View {
         if case .url(let url) = source { url } else { nil }
     }
 
-    private var picture: NSImage? {
+    private var picture: AvatarImage? {
         if case .image(let image) = source { return image }
         return loaded?.url == url ? loaded?.image : nil
     }
@@ -115,10 +128,10 @@ public struct Avatar: View {
         return URLSession(configuration: configuration)
     }()
 
-    static func image(at url: URL, session: URLSession = sharedSession) async -> NSImage? {
+    static func image(at url: URL, session: URLSession = sharedSession) async -> AvatarImage? {
         guard let (data, response) = try? await session.data(from: url),
             (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true
         else { return nil }
-        return NSImage(data: data)
+        return AvatarImage(data: data)
     }
 }

@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 /// Everything a component draws with that a product may want its own way: colors, type, corner radii, density and motion. Components read it from the environment, so a product sets it once at its root with `.theme(_:)` and every page, row and control follows; `Theme.standard` is the library's own look.
 public struct Theme: Sendable, Equatable {
@@ -23,13 +26,23 @@ extension Theme {
     public struct Palette: Sendable, Equatable {
         public var ink = Color.primary
         public var secondaryInk = Color.secondary
+        #if os(macOS)
         public var tertiaryInk = Color(nsColor: .tertiaryLabelColor)
         public var sheet = Color(nsColor: .textBackgroundColor)
+        #else
+        public var tertiaryInk = Color(uiColor: .tertiaryLabel)
+        public var sheet = Color.sheet
+        #endif
         public var control = Color.primary.opacity(0.06)
         public var hover = Color.primary.opacity(0.045)
         public var selected = Color.primary.opacity(0.08)
         public var hairline = Color.primary.opacity(0.07)
+        #if os(iOS)
+        /// A phone in dark mode sits on true black, where the Mac's faint tint disappears.
+        public var group = Color.groupFill
+        #else
         public var group = Color.primary.opacity(0.035)
+        #endif
         /// What can be acted on or was chosen; nil follows the view's `.tint`.
         public var accent: Color?
         public var ok = Color.green
@@ -51,6 +64,7 @@ extension Theme {
         ]
 
         private static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
+            #if os(macOS)
             Color(
                 nsColor: NSColor(name: nil) { appearance in
                     let rgb = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
@@ -58,6 +72,15 @@ extension Theme {
                         srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
                         blue: CGFloat(rgb & 255) / 255, alpha: 1)
                 })
+            #else
+            Color(
+                uiColor: UIColor { traits in
+                    let rgb = traits.userInterfaceStyle == .dark ? dark : light
+                    return UIColor(
+                        red: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                        blue: CGFloat(rgb & 255) / 255, alpha: 1)
+                })
+            #endif
         }
 
         public init() {}
@@ -74,6 +97,7 @@ extension Theme {
     public struct TypeScale: Sendable, Equatable {
         /// A font family name; nil is the system font.
         public var family: String?
+        #if os(macOS)
         public var navigation = Role(size: 13, relativeTo: .body)
         public var pageTitle = Role(size: 17, weight: .semibold, relativeTo: .title2)
         public var sectionLabel = Role(size: 13, weight: .semibold, relativeTo: .headline)
@@ -82,6 +106,17 @@ extension Theme {
         public var body = Role(size: 13, relativeTo: .body)
         public var caption = Role(size: 10, relativeTo: .caption)
         public var figure = Role(size: 20, weight: .medium, relativeTo: .title3)
+        #else
+        /// On a phone every role is a Dynamic Type style at its own size, so the person's text size reaches every label.
+        public var navigation = Role(size: 17, relativeTo: .body)
+        public var pageTitle = Role(size: 28, weight: .bold, relativeTo: .title)
+        public var sectionLabel = Role(size: 17, weight: .semibold, relativeTo: .headline)
+        public var rowTitle = Role(size: 17, relativeTo: .body)
+        public var rowMeta = Role(size: 13, relativeTo: .footnote)
+        public var body = Role(size: 17, relativeTo: .body)
+        public var caption = Role(size: 12, relativeTo: .caption)
+        public var figure = Role(size: 22, weight: .semibold, relativeTo: .title2)
+        #endif
 
         public init() {}
 
@@ -104,8 +139,25 @@ extension Theme {
             return .system(size: role.size, weight: role.weight)
         }
 
-        /// The size macOS sets each text style at, so a role left at its style's size keeps the system's own font.
+        /// The size the platform sets each text style at, so a role left at its style's size keeps the system's own font.
         static func systemSize(_ style: Font.TextStyle) -> CGFloat {
+            #if os(iOS)
+            switch style {
+            case .largeTitle: 34
+            case .title: 28
+            case .title2: 22
+            case .title3: 20
+            case .headline, .body: 17
+            case .callout: 16
+            case .subheadline: 15
+            case .footnote: 13
+            case .caption: 12
+            case .caption2: 11
+            case .extraLargeTitle: 36
+            case .extraLargeTitle2: 28
+            @unknown default: 17
+            }
+            #else
             switch style {
             case .largeTitle: 26
             case .title: 22
@@ -119,13 +171,20 @@ extension Theme {
             case .extraLargeTitle2: 28
             @unknown default: 13
             }
+            #endif
         }
     }
 
     public struct Radii: Sendable, Equatable {
         public var sheet: CGFloat = 14
+        #if os(iOS)
+        /// A phone's groups follow the screen's own rounder corners.
+        public var group: CGFloat = 26
+        public var card: CGFloat = 26
+        #else
         public var group: CGFloat = 14
         public var card: CGFloat = 16
+        #endif
         public var row: CGFloat = 10
         public var sidebarRow: CGFloat = 9
         public var avatar: CGFloat = 6

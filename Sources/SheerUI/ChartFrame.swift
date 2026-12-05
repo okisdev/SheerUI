@@ -436,6 +436,7 @@ public struct ChartLegend: View {
                 }
             }
             if count < total {
+                #if os(macOS)
                 PopUpMenu {
                     ForEach(count..<total, id: \.self) { index in
                         let item = items[index]
@@ -451,6 +452,24 @@ public struct ChartLegend: View {
                     overflowLabel(total - count)
                         .accessibilityLabel(chartOverflowLabel(total - count))
                 }
+                #else
+                Menu {
+                    ForEach(count..<total, id: \.self) { index in
+                        Toggle(
+                            isOn: Binding {
+                                !hidden.wrappedValue.contains(index)
+                            } set: { _ in
+                                Self.toggle(index, count: total, hidden: &hidden.wrappedValue)
+                            }
+                        ) {
+                            Text("\(items[index].name): \(values[index])", bundle: .module)
+                        }
+                    }
+                } label: {
+                    overflowLabel(total - count)
+                        .accessibilityLabel(chartOverflowLabel(total - count))
+                }
+                #endif
             }
         }
         .fixedSize()

@@ -51,7 +51,9 @@ struct ChartPlotBrush: ViewModifier {
     @Environment(\.pixelLength) private var pixel
     @GestureState private var drag: DragGesture.Value?
     @State private var cancelled = false
+    #if os(macOS)
     @State private var escapeMonitor: Any?
+    #endif
 
     func body(content: Content) -> some View {
         content
@@ -72,15 +74,17 @@ struct ChartPlotBrush: ViewModifier {
             .highPriorityGesture(
                 DragGesture(minimumDistance: Self.minimumDistance)
                     .updating($drag) { value, drag, _ in drag = value }
-                    .onChanged { _ in
-                        guard escapeMonitor == nil else { return }
-                        let window = NSApp.currentEvent?.window
-                        escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                            guard event.keyCode == 53, window == nil || event.window === window else { return event }
-                            cancelled = true
-                            return nil
-                        }
+                    #if os(macOS)
+                .onChanged { _ in
+                    guard escapeMonitor == nil else { return }
+                    let window = NSApp.currentEvent?.window
+                    escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                        guard event.keyCode == 53, window == nil || event.window === window else { return event }
+                        cancelled = true
+                        return nil
                     }
+                }
+                    #endif
                     .onEnded { value in
                         if !cancelled, let range = range(for: value) { brush?.wrappedValue = range }
                         clear()
@@ -97,8 +101,10 @@ struct ChartPlotBrush: ViewModifier {
     }
 
     private func clear() {
+        #if os(macOS)
         if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
         escapeMonitor = nil
+        #endif
         cancelled = false
     }
 }

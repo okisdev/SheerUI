@@ -139,7 +139,9 @@ struct DrillStack<Root: View, Detail: View>: View {
                 detail
                     .environment(\.drillSourceSide, .detail(shown: showsDetail))
                     .id(target?.id)
-                    .onExitCommand(perform: back)
+                    #if os(macOS)
+                .onExitCommand(perform: back)
+                    #endif
                     .background {
                         Button(String(localized: "Back", bundle: .module), action: back)
                             .keyboardShortcut("[")

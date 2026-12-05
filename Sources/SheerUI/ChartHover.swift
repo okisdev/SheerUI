@@ -125,10 +125,16 @@ struct ChartPlotHover<Overlay: View>: ViewModifier {
 struct ChartPointerTracking: ViewModifier {
     @Environment(\.layoutDirection) private var direction
     @Environment(ChartPointerLocation.self) private var location: ChartPointerLocation?
+    #if os(macOS)
     @State private var region = ChartPointerRegion()
+    #else
+    @GestureState private var touch: CGPoint?
+    @State private var width: CGFloat = 0
+    #endif
     let changed: (CGPoint?) -> Void
 
     func body(content: Content) -> some View {
+        #if os(macOS)
         let plot =
             content
             .background { ChartRegionAnchor(region: region).frame(height: 0).allowsHitTesting(false).accessibilityHidden(true) }
@@ -150,11 +156,28 @@ struct ChartPointerTracking: ViewModifier {
             }
             .onDisappear { ChartPointerInput.shared.leave(region.view) }
         }
+        #else
+        content
+            .contentShape(.rect)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($touch) { value, point, _ in point = value.location },
+                isEnabled: location == nil
+            )
+            .onChange(of: location?.point ?? touch, initial: true) { _, point in
+                changed(point.map(leadingPoint))
+            }
+        #endif
     }
 
     private func leadingPoint(_ point: CGPoint) -> CGPoint {
+        #if os(macOS)
         guard direction == .rightToLeft, let view = region.view else { return point }
         return CGPoint(x: view.bounds.width - point.x, y: point.y)
+        #else
+        return direction == .rightToLeft ? CGPoint(x: width - point.x, y: point.y) : point
+        #endif
     }
 }
 
@@ -169,6 +192,7 @@ extension View {
     }
 }
 
+#if os(macOS)
 @MainActor private final class ChartPointerRegion {
     weak var view: NSView?
 }
@@ -358,6 +382,35 @@ private final class TooltipHost: NSHostingView<AnyView> {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func accessibilityIsIgnored() -> Bool { true }
 }
+
+#else
+struct ChartTooltip<Content: View>: View {
+    @Environment(\.theme) private var theme
+    let point: CGPoint
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        GeometryReader { geometry in
+            let gap = theme.density.length(Metrics.space8)
+            let width = min(220, geometry.size.width)
+            let leading = min(max(0, point.x - width / 2), geometry.size.width - width)
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                ChartTooltipCard { content }
+                    .frame(width: width)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .alignmentGuide(.top) { [y = point.y] card in
+                        let above = y - card.height - gap
+                        return -(above >= 0 ? above : y + gap)
+                    }
+                    .padding(.leading, leading)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+#endif
 
 struct ChartTooltipCard<Content: View>: View {
     @Environment(\.theme) private var theme

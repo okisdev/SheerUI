@@ -65,19 +65,29 @@ public struct FloatingPanel<Collapsed: View, Expanded: View>: View {
             }
         }
         .padding(theme.density.length(Metrics.pageInset / 2 + 6))
+        #if os(macOS)
         .onExitCommand { if isExpanded { setExpanded(false) } }
+        #endif
     }
 
     @ViewBuilder private var resizeHandles: some View {
         if resizable {
             ZStack(alignment: .topLeading) {
-                handle(horizontal: true, vertical: false).frame(width: 6).frame(maxHeight: .infinity).pointerStyle(.columnResize)
-                handle(horizontal: false, vertical: true).frame(height: 6).frame(maxWidth: .infinity).pointerStyle(.rowResize)
+                handle(horizontal: true, vertical: false).frame(width: 6).frame(maxHeight: .infinity)
+                    #if os(macOS)
+                .pointerStyle(.columnResize)
+                    #endif
+                handle(horizontal: false, vertical: true).frame(height: 6).frame(maxWidth: .infinity)
+                    #if os(macOS)
+                .pointerStyle(.rowResize)
+                    #endif
                 handle(horizontal: true, vertical: true)
                     .frame(width: 22, height: 22)
                     .overlay(alignment: .topLeading) { ResizeGrip(visible: hoveringCorner || dragStart != nil) }
                     .onHover { hoveringCorner = $0 }
-                    .pointerStyle(.frameResize(position: .topLeading))
+                    #if os(macOS)
+                .pointerStyle(.frameResize(position: .topLeading))
+                    #endif
             }
             .accessibilityHidden(true)
         }

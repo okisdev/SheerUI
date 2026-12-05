@@ -167,19 +167,43 @@ public struct DotTimeline<ID: Hashable>: View {
             }
             .buttonStyle(.plain)
         } else {
+            #if os(macOS)
             PopUpMenu {
                 MenuItem(mark.item.name) { onSelect(mark.id) }
                 ForEach(mark.overflow) { item in
                     MenuItem(item.name) { onSelect(item.id) }
                 }
             } label: {
-                Text(mark.overflow.count + 1, format: .number)
-                    .textRole(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(theme.palette.ink)
-                    .fixedSize()
+                overflowLabel(mark)
             }
             .onGeometryChange(for: CGSize.self, of: \.size) { lane.badgeSizes[mark.id] = $0 }
+            #else
+            Menu {
+                Button {
+                    onSelect(mark.id)
+                } label: {
+                    mark.item.name
+                }
+                ForEach(mark.overflow) { item in
+                    Button {
+                        onSelect(item.id)
+                    } label: {
+                        item.name
+                    }
+                }
+            } label: {
+                overflowLabel(mark)
+            }
+            .onGeometryChange(for: CGSize.self, of: \.size) { lane.badgeSizes[mark.id] = $0 }
+            #endif
         }
+    }
+
+    private func overflowLabel(_ mark: Mark) -> some View {
+        Text(mark.overflow.count + 1, format: .number)
+            .textRole(.caption)
+            .monospacedDigit()
+            .foregroundStyle(theme.palette.ink)
+            .fixedSize()
     }
 }

@@ -1,22 +1,18 @@
 # SheerUI
 
-SheerUI is a component library for quiet, dense desktop apps: a translucent sidebar, the selected page on a bright sheet, headers written into the page instead of toolbars, grouped rows, round and capsule controls, and color only where it means something. It knows nothing about the products that use it.
+SheerUI is a component library for quiet, dense apps: on the Mac a translucent sidebar, the selected page on a bright sheet and headers written into the page instead of toolbars; on the iPhone glyph tabs, pages that draw their own bars and grouped cards; on both, round and capsule controls and color only where it means something. It knows nothing about the products that use it.
 
-The Swift package for macOS lives at the repository root. Libraries for other platforms, such as TypeScript, will live under `packages/` and share the same design.
+The Swift package for macOS and iOS lives at the repository root. Libraries for other platforms, such as TypeScript, will live under `packages/` and share the same design.
 
 ## Install
 
 Add the package in Xcode or in `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/okisdev/SheerUI", from: "0.1.4")
+.package(url: "https://github.com/okisdev/SheerUI", from: "0.1.13")
 ```
 
-Then depend on the `SheerUI` product. SheerUI requires macOS 15 or later. An app that also targets iOS depends on it for macOS only:
-
-```swift
-.product(name: "SheerUI", package: "SheerUI", condition: .when(platforms: [.macOS]))
-```
+Then depend on the `SheerUI` product. SheerUI requires macOS 15 or iOS 18 or later.
 
 ## Components
 
@@ -26,12 +22,14 @@ Then depend on the `SheerUI` product. SheerUI requires macOS 15 or later. An app
 | Window tabs | `TabStrip` and `TabStripItem` in the optional `SidebarWindow` title bar, with room for leading controls |
 | Pages | `Page`, `DrillPage`, `ListPage`, `TabbedPage`, `PageHeader`, `pageCommands(_:)`, `tabAccessory(_:_:)` |
 | Lists | `GroupedList`, `GroupedList.selection(_:order:)`, `ListGroup`, `ListRow`, `DisclosureRow`, `StateDot`, `EmptyLine` |
-| Controls | `CircleButtonStyle`, `CapsuleButtonStyle`, `CapsuleTabs` with optional counts, `CapsuleSearchField`, `ActionCapsule`, `DestructiveButton` |
+| Phone | `IconTabBar` with `reselect:`, `PageBar`, `pageBar(_:)`, `pushedPageBar(title:)`, `pageBarTitle(_:)`, `pageBarCenter(_:)`, `bottomBar(_:)` |
+| Cards | `CardGroup`, `CardSection`, `CardLabel`, `CardNote`, `FactLine` |
+| Controls | `CircleButtonStyle`, `CapsuleButtonStyle`, `CapsuleTabs` with optional counts, `CapsuleSearchField`, `ActionCapsule`, `DestructiveButton`, `ColorPad` |
 | Identity and facts | `Avatar`, `AvatarStack`, `Tag` |
 | Page summaries and commands | `FlowSummary`, `ActionBar`, `ActionBarButton`, `KeyHint`, `KeyCaps` |
 | Menus and pop ups | `PopUpMenu`, `PopUpPanel`, `MenuItem`, `MenuNote` for a wrapping caption, `MenuDivider`, `CircleMenu`, `MenuCapsule`, `MenuPicker`, `MonthCalendar`, `popUpPlacement(edge:alignment:)` |
 | Questions | `ConfirmCard`, `.confirmCard(isPresented:title:message:actions:)` |
-| Forms and sheets | `CardsFormStyle` (`.formStyle(.cards)`), `FormSheet`, `FieldRow`, `CodeField`, `CodeFieldRow`, `InfoRow`, `KeyValueTable`, `SettingsNotice`, `SettingsSliderRow`, `ViewerSheet`, `FloatingPanel` |
+| Forms and sheets | `CardsFormStyle` (`.formStyle(.cards)`), `FormSheet`, `FieldRow`, `CodeField`, `CodeFieldRow`, `InfoRow`, `KeyValueTable`, `Notice`, `SettingsSliderRow`, `ViewerSheet`, `FloatingPanel` |
 | States | `EmptyState`, `LoadingState`, `PlaceholderRows`, `FormPlaceholder`, `DotMatrix`, `StepRow`, `ProgressLine`, `Toasts`, `Clipboard` |
 | Charts | `ChartFrame`, `ChartReading`, `ChartFact`, `SampleChart`, `ChartSeries`, `ChartPalette`, `ChartReference`, `ChartMarker`, `chartHoverScope()`, `chartBrushScope(onSelect:)`, `chartHighlightedSlot(_:)`, `TimeRangeControl`, `TimeAxis`, `TimelineLane`, `TimelineLaneGroup`, `StateStrip`, `SwimlaneTimeline`, `DotTimeline`, `HorizonRows`, `Sparkbar`, `WeekHeatmap`, `ActivityCalendar`, `Raincloud`, `Scatter`, `DivergingBars` |
 | Data | `Figures`, `Figure`, `Meter`, `ShareBar`, `RankedBars`, `CapacityBar`, `CapacityLegend`, `Waffle`, `DonutChart` |

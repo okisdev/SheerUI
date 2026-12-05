@@ -44,7 +44,7 @@ private struct CircleGround: ViewModifier {
     @Environment(\.theme) private var theme
 
     func body(content: Content) -> some View {
-        if onFloatingBar, #available(macOS 26, *) {
+        if onFloatingBar, #available(macOS 26, iOS 26, *) {
             content.glassEffect(selected ? .regular.tint(theme.palette.accent ?? .accentColor).interactive() : .regular.interactive(), in: .circle)
         } else {
             content.background(fill, in: .circle)
@@ -150,9 +150,11 @@ public struct CapsuleSearchField: View {
             TextField(text: $text, prompt: prompt) { prompt }
                 .textFieldStyle(.plain)
                 .focused($focused)
-                .onExitCommand {
-                    text = ""; focused = false
-                }
+                #if os(macOS)
+            .onExitCommand {
+                text = ""; focused = false
+            }
+                #endif
             if !text.isEmpty {
                 Button(String(localized: "Clear Search", bundle: .module), systemImage: "xmark.circle.fill") { text = "" }
                     .labelStyle(.iconOnly)
@@ -177,6 +179,17 @@ public struct CapsuleSearchField: View {
 }
 
 /// Views of one subject as capsule segments: the chosen one on the selection fill.
+extension CapsuleTabs {
+    /// A phone's bar holds a title, the tabs and a menu on one line, so each tab keeps less padding than on a Mac.
+    static var tabPadding: CGFloat {
+        #if os(iOS)
+        Metrics.space10
+        #else
+        Metrics.space14
+        #endif
+    }
+}
+
 public struct CapsuleTabs<Value: Hashable>: View {
     @Environment(\.theme) private var theme
     var label: Text?
@@ -248,7 +261,7 @@ public struct CapsuleTabs<Value: Hashable>: View {
                     }
                     .font(theme.type.font(.body, standardWeight: .medium))
                     .foregroundStyle(RowSecondaryInk(resting: chosen ? theme.palette.ink : nil))
-                    .padding(.horizontal, theme.density.length(Metrics.space14))
+                    .padding(.horizontal, theme.density.length(Self.tabPadding))
                     .frame(height: theme.density.dimension(size) - 2 * theme.density.length(Metrics.space2))
                     .contentShape(.capsule)
                 }

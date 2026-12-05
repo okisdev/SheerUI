@@ -1,3 +1,4 @@
+#if os(macOS)
 import SwiftUI
 
 public struct CodeFieldRow: View {
@@ -97,3 +98,4 @@ public struct CodeFieldRow: View {
         }
     }
 }
+#endif

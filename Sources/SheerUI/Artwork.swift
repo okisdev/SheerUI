@@ -1,20 +1,25 @@
-import AppKit
 import SwiftUI
+#if os(macOS)
+import AppKit
 import UniformTypeIdentifiers
+#endif
 
 /// What a row is, drawn as the thing itself: the system's own picture of a product, this Mac, a brand's mark in its color, or a symbol for a kind.
 public enum Artwork: Hashable, Sendable {
+    #if os(macOS)
     /// A type identifier whose system icon pictures the product, such as `com.apple.studio-display`.
     case product(String)
     case computer
     /// The icon the system shows for a file, folder or app on this Mac, such as an app bundle's own icon.
     case file(URL)
     case mark(BrandMark)
+    #endif
     case symbol(String)
     /// A picture a person supplied by address; `fallback` shows until it loads and when it cannot.
     indirect case image(URL, fallback: Artwork)
 }
 
+#if os(macOS)
 /// A one path mark on a 24 point grid with its brand color.
 public struct BrandMark: Hashable, Sendable {
     public let path: String
@@ -45,6 +50,8 @@ public struct BrandMark: Hashable, Sendable {
     }
 }
 
+#endif
+
 /// An `Artwork` at one size, with an optional state dot on its trailing foot. Marks and symbols sit inside the frame the way the system's product icons do, so a column of mixed artwork lines up.
 public struct ArtworkView: View {
     @Environment(\.theme) private var theme
@@ -74,6 +81,7 @@ public struct ArtworkView: View {
 
     @ViewBuilder private var picture: some View {
         switch artwork {
+        #if os(macOS)
         case .product(let identifier):
             Image(nsImage: NSWorkspace.shared.icon(for: UTType(identifier) ?? .item))
                 .resizable()
@@ -92,6 +100,7 @@ public struct ArtworkView: View {
                 .renderingMode(.template)
                 .foregroundStyle(mark.color(in: scheme, ink: theme.palette.ink))
                 .padding(theme.density.dimension(size) * 0.14)
+        #endif
         case .symbol(let name):
             Image(systemName: name)
                 .font(.system(size: theme.density.dimension(size) * 0.56))
@@ -108,6 +117,7 @@ public struct ArtworkView: View {
     }
 }
 
+#if os(macOS)
 /// File icons read once per path, because the system builds every resolution of an icon on each request.
 @MainActor enum FileIcons {
     private static let cache = NSCache<NSURL, NSImage>()
@@ -119,3 +129,4 @@ public struct ArtworkView: View {
         return image
     }
 }
+#endif
