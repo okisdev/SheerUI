@@ -101,6 +101,14 @@ public struct StateStrip: View {
 
         var label: Text { state?.label ?? Text("Not recorded", bundle: .module) }
 
+        func geometry(scale: RowTimeScale, pixel: CGFloat) -> (frame: CGRect, raised: Bool) {
+            let start = scale.x(interval.lowerBound)
+            let length = scale.x(interval.upperBound) - start
+            let width = max(pixel, length)
+            let left = min(start, max(0, scale.width - width))
+            return (CGRect(x: left, y: 5, width: width, height: 14), length < pixel)
+        }
+
         func tooltip(timeZone: TimeZone) -> Text {
             let seconds = interval.upperBound.timeIntervalSince(interval.lowerBound)
             guard let duration = chartDurationText(seconds) else { return label }
@@ -140,16 +148,24 @@ public struct StateStrip: View {
             self.totals = totals
         }
 
-        func tooltip(at x: CGFloat, scale: RowTimeScale, timeZone: TimeZone) -> Text? {
+        func tooltip(at x: CGFloat, scale: RowTimeScale, pixel: CGFloat = 0, timeZone: TimeZone) -> Text? {
             guard scale.width > 0, (0...scale.width).contains(x) else { return nil }
             let date = scale.date(at: x)
             if let mark = marks.nearest(to: date, by: \.date), abs(scale.x(mark.date) - x) <= 4 {
                 let time = Text(mark.date, format: Date.FormatStyle(timeZone: timeZone).hour().minute().second())
                 return Text("\(mark.label)\n\(time)", bundle: .module)
             }
-            let index = runs.insertionIndex(for: date, by: \.interval.lowerBound)
-            if index < runs.count, runs[index].interval.lowerBound == date { return runs[index].tooltip(timeZone: timeZone) }
-            return index > 0 ? runs[index - 1].tooltip(timeZone: timeZone) : nil
+            guard !runs.isEmpty else { return nil }
+            if x >= scale.width - pixel, let last = runs.last, last.geometry(scale: scale, pixel: pixel).raised {
+                return last.tooltip(timeZone: timeZone)
+            }
+            let next = runs.insertionIndex(for: date, by: \.interval.lowerBound)
+            let index = next < runs.count && runs[next].interval.lowerBound == date ? next : max(0, next - 1)
+            if index > 0, !runs[index].geometry(scale: scale, pixel: pixel).raised {
+                let previous = runs[index - 1].geometry(scale: scale, pixel: pixel)
+                if previous.raised && x < previous.frame.maxX { return runs[index - 1].tooltip(timeZone: timeZone) }
+            }
+            return runs[index].tooltip(timeZone: timeZone)
         }
     }
 
@@ -157,6 +173,7 @@ public struct StateStrip: View {
     @Environment(\.timeZone) private var timeZone
     @Environment(\.theme) private var theme
     @Environment(\.chartHiddenSeries) private var hidden
+    var formatSpan = chartSpanDetails
     private let rows: [Band]
     private let domain: ClosedRange<Date>
 
@@ -186,7 +203,7 @@ public struct StateStrip: View {
                         }
                         .chartRowTooltips(domain: domain) { index, point, size in
                             guard rows.indices.contains(index) else { return nil }
-                            return rows[index].tooltip(at: point.x, scale: RowTimeScale(domain: domain, width: size.width), timeZone: timeZone)
+                            return rows[index].tooltip(at: point.x, scale: RowTimeScale(domain: domain, width: size.width), pixel: pixel, timeZone: timeZone)
                         }
                         RowTimeAxis(domain: domain)
                     }
@@ -213,8 +230,7 @@ public struct StateStrip: View {
                         var resource = run.state?.resource ?? LocalizedStringResource("Not recorded", bundle: .module)
                         resource.locale = strings.environment.locale
                         let name = String(localized: resource)
-                        let details = chartSpanDetails(
-                            run.interval, locale: resource.locale, calendar: strings.environment.calendar, timeZone: strings.environment.timeZone)
+                        let details = formatSpan(run.interval, resource.locale, strings.environment.calendar, strings.environment.timeZone)
                         return ChartAccessibilityData.Point(
                             x: run.interval.lowerBound.timeIntervalSinceReferenceDate,
                             y: run.interval.upperBound.timeIntervalSince(run.interval.lowerBound),
@@ -230,10 +246,11 @@ public struct StateStrip: View {
         return SummaryLayout(spacing: 8) {
             ForEach(states, id: \.self) { state in
                 HStack(spacing: 4) {
-                    fill(for: state)
-                        .frame(width: 12, height: 8)
-                        .clipShape(.rect(cornerRadius: 2))
-                        .accessibilityHidden(true)
+                    Canvas { context, size in
+                        draw(state, in: CGRect(origin: .zero, size: size), radius: 2, context: context)
+                    }
+                    .frame(width: 12, height: 8)
+                    .accessibilityHidden(true)
                     state?.label ?? Text("Not recorded", bundle: .module)
                     chartDurationText(totals[state, default: 0]).monospacedDigit()
                 }
@@ -242,51 +259,50 @@ public struct StateStrip: View {
         .padding(.top, 4)
     }
 
-    @ViewBuilder private func fill(for state: State?) -> some View {
+    private func draw(_ state: State?, in frame: CGRect, radius: CGFloat, context: GraphicsContext) {
+        let outline = Path(roundedRect: frame, cornerRadius: radius)
         if let state {
-            ChartPalette.state(state, in: theme.palette)
+            context.fill(outline, with: .color(ChartPalette.state(state, in: theme.palette)))
         } else {
-            Canvas { context, size in
-                var path = Path()
-                for x in stride(from: -size.height, to: size.width, by: 4) {
-                    path.move(to: CGPoint(x: x, y: size.height))
-                    path.addLine(to: CGPoint(x: x + size.height, y: 0))
-                }
-                context.stroke(path, with: .color(theme.palette.ink.opacity(0.08)), lineWidth: 1)
+            var context = context
+            context.clip(to: outline)
+            var hatch = Path()
+            for x in stride(from: frame.minX - frame.height, to: frame.maxX, by: 4) {
+                hatch.move(to: CGPoint(x: x, y: frame.maxY))
+                hatch.addLine(to: CGPoint(x: x + frame.height, y: frame.minY))
             }
+            context.stroke(hatch, with: .color(theme.palette.ink.opacity(0.08)), lineWidth: 1)
         }
     }
 
     private func band(for row: Band) -> some View {
-        GeometryReader { geometry in
-            let scale = RowTimeScale(domain: domain, width: geometry.size.width)
-            let midY = geometry.size.height / 2
-            ZStack {
-                ForEach(row.runs, id: \.interval.lowerBound) { run in
-                    let start = scale.x(run.interval.lowerBound)
-                    let end = scale.x(run.interval.upperBound)
-                    let width = max(pixel, end - start)
-                    let left = min(start, max(0, scale.width - width))
-                    fill(for: run.state)
-                        .frame(width: width, height: 14)
-                        .clipShape(.rect(cornerRadius: 4))
-                        .position(x: left + width / 2, y: midY)
-                        .zIndex(end - start < pixel ? 1 : 0)
-                }
-                ForEach(row.marks.indices, id: \.self) { index in
-                    let mark = row.marks[index]
-                    Rectangle()
-                        .frame(width: 2, height: 18)
-                        .overlay(alignment: .top) { Rectangle().frame(width: 6, height: 2) }
-                        .foregroundStyle(theme.palette.ink)
-                        .opacity(0.6)
-                        .position(x: scale.x(mark.date), y: midY)
-                        .zIndex(2)
+        Canvas { context, size in
+            let scale = RowTimeScale(domain: domain, width: size.width)
+            let direction = context.environment.layoutDirection
+            var raised: [(State?, CGRect)] = []
+            for run in row.runs {
+                let geometry = run.geometry(scale: scale, pixel: pixel)
+                let frame = scale.drawingFrame(geometry.frame, pixel: pixel, direction: direction)
+                if geometry.raised {
+                    raised.append((run.state, frame))
+                } else {
+                    draw(run.state, in: frame, radius: 4, context: context)
                 }
             }
-            .clipped()
+            for (state, frame) in raised {
+                draw(state, in: frame, radius: 4, context: context)
+            }
+            for mark in row.marks {
+                let x = scale.x(mark.date)
+                let stem = CGRect(x: x - 1, y: 3, width: 2, height: 18)
+                let cap = CGRect(x: x - 3, y: 3, width: 6, height: 2)
+                let ink = GraphicsContext.Shading.color(theme.palette.ink.opacity(0.6))
+                context.fill(Path(scale.drawingFrame(stem, pixel: pixel, direction: direction)), with: ink)
+                context.fill(Path(scale.drawingFrame(cap, pixel: pixel, direction: direction)), with: ink)
+            }
         }
         .frame(height: 24)
+        .clipped()
     }
 }
 

@@ -38,14 +38,12 @@ public struct Sparkbar: View {
                 chart(domain)
                     .frame(height: max(0, plotHeight ?? height ?? theme.density.chartHeight))
             } else {
-                HStack(alignment: .bottom, spacing: 2) {
-                    ForEach(buckets.indices, id: \.self) { index in
-                        bar(index, height: 24)
-                            .frame(minWidth: 0, idealWidth: 4, maxWidth: 6)
-                    }
-                }
-                .frame(height: 24)
-                .overlay { tracking(gap: 2) }
+                let count = CGFloat(buckets.count)
+                let gaps = max(0, count - 1) * 2
+                bars(gap: 2)
+                    .frame(minWidth: gaps, idealWidth: gaps + 4 * count, maxWidth: gaps + 6 * count)
+                    .frame(height: 24)
+                    .overlay { tracking(gap: 2) }
             }
         }
         .chartAccessibility(summary: summary, selection: onSelect.map { ChartMarkSelection(count: buckets.count, value: details, activate: $0) }) { strings in
@@ -92,22 +90,13 @@ public struct Sparkbar: View {
             GridRow {
                 GeometryReader { geometry in
                     let size = geometry.size
-                    let width = size.width / CGFloat(max(1, buckets.count))
-                    let inset = min(1, max(0, width - pixel) / 2)
                     ZStack(alignment: .topLeading) {
                         ForEach(ticks, id: \.self) { tick in
                             Rectangle().fill(theme.palette.ink.opacity(0.12))
                                 .frame(height: pixel)
                                 .offset(y: max(0, min(size.height - pixel, size.height * (1 - tick / scale))))
                         }
-                        HStack(spacing: 0) {
-                            ForEach(buckets.indices, id: \.self) { index in
-                                bar(index, height: size.height)
-                                    .padding(.leading, index == 0 ? 0 : inset)
-                                    .padding(.trailing, index == buckets.count - 1 ? 0 : inset)
-                                    .frame(width: width)
-                            }
-                        }
+                        bars(gap: 0)
                     }
                     .frame(width: size.width, height: size.height)
                     .overlay { tracking(gap: 0) }
@@ -147,22 +136,45 @@ public struct Sparkbar: View {
         Text(verbatim: ChartAxes.valueLabel(tick) { $0.formatted(.number.locale(locale)) })
     }
 
-    private func bar(_ index: Int, height: CGFloat) -> some View {
-        let bucket = buckets[index]
-        let barHeight = max(1, height * (Double(bucket.count) / max(1, peak)))
-        return VStack(spacing: 0) {
-            if bucket.count == 0 {
-                Rectangle().fill(ChartPalette.other).frame(height: 1)
-            } else {
-                ForEach(bucket.segments.reversed(), id: \.slot) { segment in
-                    Rectangle()
-                        .fill(segment.slot.map(ChartPalette.color) ?? ChartPalette.other)
-                        .frame(height: barHeight * (CGFloat(segment.count) / CGFloat(bucket.count)))
+    private func bars(gap: CGFloat) -> some View {
+        Canvas { context, size in
+            let spans = Self.barSpans(count: buckets.count, width: size.width, gap: gap, pixel: pixel)
+            for (bucket, span) in zip(buckets, spans) {
+                let leading = span.lowerBound
+                let trailing = span.upperBound
+                guard trailing > leading else { continue }
+                let height = max(1, size.height * (Double(bucket.count) / max(1, peak)))
+                let bounds = CGRect(x: leading, y: size.height - height, width: trailing - leading, height: height)
+                let outline = UnevenRoundedRectangle(topLeadingRadius: 1, topTrailingRadius: 1).path(in: bounds)
+                if bucket.segments.count <= 1 {
+                    let color = bucket.segments.first?.slot.map(ChartPalette.color) ?? ChartPalette.other
+                    context.fill(outline, with: .style(color))
+                } else {
+                    var clipped = context
+                    clipped.clip(to: outline)
+                    var bottom = size.height
+                    for segment in bucket.segments {
+                        let segmentHeight = height * (CGFloat(segment.count) / CGFloat(bucket.count))
+                        let rect = CGRect(x: leading, y: bottom - segmentHeight, width: bounds.width, height: segmentHeight)
+                        clipped.fill(Path(rect), with: .style(segment.slot.map(ChartPalette.color) ?? ChartPalette.other))
+                        bottom = rect.minY
+                    }
                 }
             }
         }
-        .clipShape(.rect(topLeadingRadius: 1, topTrailingRadius: 1))
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .layoutDirectionBehavior(.mirrors)
+    }
+
+    /// Each bucket's leading and trailing x: equal steps, `gap` apart, or without a gap inset by up to a point on inner sides while a pixel of bar remains.
+    static func barSpans(count: Int, width: CGFloat, gap: CGFloat, pixel: CGFloat) -> [ClosedRange<CGFloat>] {
+        guard count > 0 else { return [] }
+        let step = (width + gap) / CGFloat(count)
+        let inset = gap == 0 ? min(1, max(0, step - pixel) / 2) : 0
+        return (0..<count).map { index in
+            let leading = CGFloat(index) * step + (index == 0 ? 0 : inset)
+            let trailing = CGFloat(index + 1) * step - gap - (index == count - 1 ? 0 : inset)
+            return leading...max(leading, trailing)
+        }
     }
 
     private func tracking(gap: CGFloat) -> some View {
@@ -194,9 +206,11 @@ public struct Sparkbar: View {
     }
 
     private func details(_ index: Int) -> Text {
-        Text(
-            verbatim: Self.description(
-                of: buckets[index], at: index, of: buckets.count, in: domain, locale: locale, calendar: calendar, timeZone: timeZone, stacked: stacked))
+        let bucket = buckets[index]
+        let count = buckets.count
+        return ChartAccessibilityText.deferred { [domain, locale, calendar, timeZone, stacked] in
+            Self.description(of: bucket, at: index, of: count, in: domain, locale: locale, calendar: calendar, timeZone: timeZone, stacked: stacked)
+        }
     }
 
     static func description(

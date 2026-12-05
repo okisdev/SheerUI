@@ -358,10 +358,10 @@ private struct ScrollIntoView: NSViewRepresentable {
     weak var anchor: NSView?
     private var panel: PopUpWindow?
     private var placement = PopUpPlacement()
+    private var direction = LayoutDirection.leftToRight
 
     isolated deinit { close() }
     private var presentation: PopUpPresentation?
-    /// How far a menu's row text sits in from the panel's edge, so the menu opens with its text on the control's.
     private var monitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
 
@@ -372,6 +372,7 @@ private struct ScrollIntoView: NSViewRepresentable {
         }
         guard let anchor, let window = anchor.window else { return }
         placement = environment.popUpPlacement
+        direction = environment.layoutDirection
         let animation: Animation? = environment.accessibilityReduceMotion ? nil : .spring(duration: environment.theme.motion.fold, bounce: 0)
         let presentation = PopUpPresentation(animation: animation)
         self.presentation = presentation
@@ -383,7 +384,7 @@ private struct ScrollIntoView: NSViewRepresentable {
             .transformEnvironment(\.self) { host in
                 let accessibilityEnabled = host.accessibilityEnabled
                 host = environment
-                host.accessibilityEnabled = accessibilityEnabled
+                host.accessibilityEnabled = accessibilityEnabled || environment.accessibilityEnabled
                 host.onFloatingBar = false
                 host.inGroupedList = false
             }
@@ -426,14 +427,20 @@ private struct ScrollIntoView: NSViewRepresentable {
         }
     }
 
-    /// On the placement's edge when the screen has room there. Without one: under the control when the panel fits inside the window there; in a window too small to hold it, such as a menu bar popover, under the control when the screen has room there; else on whichever side has more room, so a control at the window's foot opens upward. The panel's edge meets the control's on the placement's side; without one the leading edges meet, or the trailing edges when the panel would pass the window's side. The panel stays inside the screen's visible frame, never over the menu bar.
+    /// On the placement's edge when the screen has room there. Without one: under the control when the panel fits inside the window there; in a window too small to hold it, such as a menu bar popover, under the control when the screen has room there; else on whichever side has more room, so a control at the window's foot opens upward. The panel's edge meets the control's on the placement's side, read in the layout direction; without one the leading edges meet, or the trailing edges when the panel would pass the side of the same frame the vertical placement used: the window, or the screen when the window is too small. The panel stays inside the screen's visible frame, never over the menu bar.
     private func origin(for size: CGSize, at control: CGRect, in window: NSWindow) -> CGPoint {
-        let room = Self.shadowRoom
+        Self.origin(
+            for: size, at: control, window: window.frame, visible: window.screen?.visibleFrame ?? .infinite, placement: placement, direction: direction)
+    }
+
+    static func origin(
+        for size: CGSize, at control: CGRect, window: CGRect, visible: CGRect, placement: PopUpPlacement, direction: LayoutDirection
+    ) -> CGPoint {
+        let room = shadowRoom
         let gap: CGFloat = 4
         let height = size.height - room * 2
-        let visible = window.screen?.visibleFrame ?? .infinite
-        let windowBelow = control.minY - max(window.frame.minY, visible.minY)
-        let windowAbove = min(window.frame.maxY, visible.maxY) - control.maxY
+        let windowBelow = control.minY - max(window.minY, visible.minY)
+        let windowAbove = min(window.maxY, visible.maxY) - control.maxY
         let screenBelow = control.minY - visible.minY
         let screenAbove = visible.maxY - control.maxY
         let fitsInWindow = height + gap <= windowBelow || height + gap <= windowAbove
@@ -446,13 +453,19 @@ private struct ScrollIntoView: NSViewRepresentable {
                     ? height + gap <= windowBelow || windowBelow >= windowAbove
                     : height + gap <= screenBelow || screenBelow >= screenAbove
             }
-        let leading = control.minX - room
-        let trailing = control.maxX - size.width + room
+        let minX = fitsInWindow ? max(window.minX, visible.minX) : visible.minX
+        let maxX = fitsInWindow ? min(window.maxX, visible.maxX) : visible.maxX
+        let start = control.minX - room
+        let end = control.maxX - size.width + room
+        let rightToLeft = direction == .rightToLeft
+        let leading = rightToLeft ? end : start
+        let trailing = rightToLeft ? start : end
+        let leadingFits = rightToLeft ? leading + room >= minX : leading + size.width - room <= maxX
         let x =
             switch placement.alignment {
             case .leading: leading
             case .trailing: trailing
-            case nil: leading + size.width - room > window.frame.maxX ? trailing : leading
+            case nil: leadingFits ? leading : trailing
             }
         var origin = CGPoint(x: x, y: below ? control.minY - gap - size.height + room : control.maxY + gap - room)
         origin.x = min(max(origin.x, visible.minX - room), visible.maxX - size.width + room)

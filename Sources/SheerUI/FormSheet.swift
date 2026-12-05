@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A sheet that completes something: its title over one line saying what it makes, level with the sheet's corner like a page header, the form as cards sized to what it holds (scrolling only past the window's reach), then a footer with at most one secondary command on the leading side and Cancel (or the sheet's own word for leaving, such as Later) and the one finishing command on the trailing side. Escape cancels and Return finishes by default; while it works, the footer shows the work and the sheet cannot be dismissed.
+/// A sheet that completes something: its title over one line saying what it makes, level with the sheet's corner like a page header, the form as cards sized to what it holds (scrolling only past the window's reach), then a footer with at most one secondary command on the leading side and Cancel (or the sheet's own word for leaving, such as Later) and the one finishing command on the trailing side. Escape cancels and Return finishes by default. A sheet that is not `dismissible`, such as a first launch window, has no Cancel and finishes only through its command. While it works, the footer shows the work and the sheet cannot be dismissed.
 public struct FormSheet<Content: View, Secondary: View>: View {
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -8,6 +8,7 @@ public struct FormSheet<Content: View, Secondary: View>: View {
     var subtitle: Text?
     let action: Text
     var cancel: Text?
+    var dismissible: Bool
     var canFinish: Bool
     var working: Text?
     var width: CGFloat
@@ -19,19 +20,21 @@ public struct FormSheet<Content: View, Secondary: View>: View {
     @State private var contentHeight: CGFloat = 0
 
     public init(
-        title: LocalizedStringKey, subtitle: LocalizedStringKey? = nil, action: LocalizedStringKey, cancel: LocalizedStringKey? = nil, canFinish: Bool = true,
+        title: LocalizedStringKey, subtitle: LocalizedStringKey? = nil, action: LocalizedStringKey, cancel: LocalizedStringKey? = nil, dismissible: Bool = true,
+        canFinish: Bool = true,
         working: LocalizedStringKey? = nil,
         width: CGFloat = 560, finishShortcut: KeyboardShortcut = .defaultAction, finish: @escaping () -> Void, @ViewBuilder secondary: () -> Secondary,
         @ViewBuilder content: () -> Content
     ) {
         self.init(
-            title: Text(title), subtitle: subtitle.map { Text($0) }, action: Text(action), cancel: cancel.map { Text($0) }, canFinish: canFinish,
+            title: Text(title), subtitle: subtitle.map { Text($0) }, action: Text(action), cancel: cancel.map { Text($0) }, dismissible: dismissible,
+            canFinish: canFinish,
             working: working.map { Text($0) },
             width: width, finishShortcut: finishShortcut, finish: finish, secondary: secondary, content: content)
     }
 
     public init(
-        title: Text, subtitle: Text? = nil, action: Text, cancel: Text? = nil, canFinish: Bool = true, working: Text? = nil,
+        title: Text, subtitle: Text? = nil, action: Text, cancel: Text? = nil, dismissible: Bool = true, canFinish: Bool = true, working: Text? = nil,
         width: CGFloat = 560, finishShortcut: KeyboardShortcut = .defaultAction, finish: @escaping () -> Void, @ViewBuilder secondary: () -> Secondary,
         @ViewBuilder content: () -> Content
     ) {
@@ -39,6 +42,7 @@ public struct FormSheet<Content: View, Secondary: View>: View {
         self.subtitle = subtitle
         self.action = action
         self.cancel = cancel
+        self.dismissible = dismissible
         self.canFinish = canFinish
         self.working = working
         self.width = width
@@ -86,14 +90,16 @@ public struct FormSheet<Content: View, Secondary: View>: View {
                     }
                     .transition(.opacity)
                 }
-                Button(role: .cancel) {
-                    dismiss()
-                } label: {
-                    cancel ?? Text(String(localized: "Cancel", bundle: .module))
+                if dismissible {
+                    Button(role: .cancel) {
+                        dismiss()
+                    } label: {
+                        cancel ?? Text(String(localized: "Cancel", bundle: .module))
+                    }
+                    .buttonStyle(.capsule)
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(working != nil)
                 }
-                .buttonStyle(.capsule)
-                .keyboardShortcut(.cancelAction)
-                .disabled(working != nil)
                 Button(action: finish) { action }
                     .buttonStyle(.inkCapsule)
                     .keyboardShortcut(finishShortcut)
@@ -106,30 +112,32 @@ public struct FormSheet<Content: View, Secondary: View>: View {
         }
         .frame(width: width)
         .background(theme.palette.sheet)
-        .interactiveDismissDisabled(working != nil)
+        .interactiveDismissDisabled(!dismissible || working != nil)
     }
 }
 
 extension FormSheet where Secondary == EmptyView {
     public init(
-        title: Text, subtitle: Text? = nil, action: Text, cancel: Text? = nil, canFinish: Bool = true, working: Text? = nil, width: CGFloat = 560,
+        title: Text, subtitle: Text? = nil, action: Text, cancel: Text? = nil, dismissible: Bool = true, canFinish: Bool = true, working: Text? = nil,
+        width: CGFloat = 560,
         finishShortcut: KeyboardShortcut = .defaultAction, finish: @escaping () -> Void,
         @ViewBuilder content: () -> Content
     ) {
         self.init(
-            title: title, subtitle: subtitle, action: action, cancel: cancel, canFinish: canFinish, working: working, width: width,
+            title: title, subtitle: subtitle, action: action, cancel: cancel, dismissible: dismissible, canFinish: canFinish, working: working, width: width,
             finishShortcut: finishShortcut, finish: finish,
             secondary: { EmptyView() },
             content: content)
     }
 
     public init(
-        title: LocalizedStringKey, subtitle: LocalizedStringKey? = nil, action: LocalizedStringKey, cancel: LocalizedStringKey? = nil, canFinish: Bool = true,
+        title: LocalizedStringKey, subtitle: LocalizedStringKey? = nil, action: LocalizedStringKey, cancel: LocalizedStringKey? = nil, dismissible: Bool = true,
+        canFinish: Bool = true,
         working: LocalizedStringKey? = nil,
         width: CGFloat = 560, finishShortcut: KeyboardShortcut = .defaultAction, finish: @escaping () -> Void, @ViewBuilder content: () -> Content
     ) {
         self.init(
-            title: title, subtitle: subtitle, action: action, cancel: cancel, canFinish: canFinish, working: working, width: width,
+            title: title, subtitle: subtitle, action: action, cancel: cancel, dismissible: dismissible, canFinish: canFinish, working: working, width: width,
             finishShortcut: finishShortcut, finish: finish,
             secondary: { EmptyView() },
             content: content)

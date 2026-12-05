@@ -75,7 +75,7 @@ public struct SwimlaneTimeline: View {
             case dot(Int), span(Int)
         }
 
-        fileprivate func spanFrame(_ index: Int, scale: RowTimeScale, pixel: CGFloat) -> CGRect {
+        func spanFrame(_ index: Int, scale: RowTimeScale, pixel: CGFloat) -> CGRect {
             let span = spans[index]
             let start = scale.x(span.start)
             let end = scale.x(span.end)
@@ -84,8 +84,17 @@ public struct SwimlaneTimeline: View {
             return CGRect(x: x, y: 9, width: width, height: 10)
         }
 
+        func dotFrame(_ index: Int, scale: RowTimeScale) -> CGRect {
+            CGRect(x: scale.x(dots[index].date) - 3, y: 11, width: 6, height: 6)
+        }
+
         func hit(at point: CGPoint, scale: RowTimeScale, pixel: CGFloat) -> Hit? {
-            if abs(point.y - 14) <= 6, let index = dots.indices.last(where: { abs(point.x - scale.x(dots[$0].date)) <= 6 }) { return .dot(index) }
+            if let index = dots.indices.last(where: {
+                let target = dotFrame($0, scale: scale).insetBy(dx: -3, dy: -3)
+                return (target.minY...target.maxY).contains(point.y) && (target.minX...target.maxX).contains(point.x)
+            }) {
+                return .dot(index)
+            }
             return spans.indices.last { spanFrame($0, scale: scale, pixel: pixel).contains(point) }.map(Hit.span)
         }
 
@@ -97,6 +106,7 @@ public struct SwimlaneTimeline: View {
         }
     }
 
+    var formatSpan = chartSpanDetails
     private let lanes: [Lane]
     private let domain: ClosedRange<Date>
     @Environment(\.locale) private var locale
@@ -120,23 +130,23 @@ public struct SwimlaneTimeline: View {
             case nil: nil
             }
         } marks: { lane, scale, _ in
-            ZStack {
-                ForEach(lane.spans.indices, id: \.self) { index in
+            Canvas { context, _ in
+                var context = context
+                context.translateBy(x: 3, y: 0)
+                let direction = context.environment.layoutDirection
+                let fill = GraphicsContext.Shading.style(ChartPalette.color(lane.slot))
+                for index in lane.spans.indices {
                     let frame = lane.spanFrame(index, scale: scale, pixel: pixel)
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(ChartPalette.color(lane.slot))
-                        .frame(width: frame.width, height: frame.height)
-                        .position(x: frame.midX, y: frame.midY)
+                    let bounds = scale.drawingFrame(frame, pixel: pixel, direction: direction)
+                    context.fill(Path(roundedRect: bounds, cornerRadius: 3), with: fill)
                 }
-                ForEach(lane.dots.indices, id: \.self) { index in
-                    let dot = lane.dots[index]
-                    Circle().fill(dot.hue.style(in: theme.palette))
-                        .frame(width: 6, height: 6)
-                        .padding(3)
-                        .contentShape(.rect)
-                        .position(x: scale.x(dot.date), y: 14)
+                for index in lane.dots.indices {
+                    let frame = lane.dotFrame(index, scale: scale)
+                    let bounds = scale.drawingFrame(frame, pixel: pixel, direction: direction)
+                    context.fill(Path(ellipseIn: bounds), with: .style(lane.dots[index].hue.style(in: theme.palette)))
                 }
             }
+            .padding(.horizontal, -3)
             .transaction { $0.animation = nil }
         }
         .chartAccessibility(
@@ -152,7 +162,7 @@ public struct SwimlaneTimeline: View {
                 series: visible.map { lane in
                     let name = strings.resolve(lane.name)
                     let spans = lane.spans.map { span in
-                        let details = chartSpanDetails(span.start..<span.end, locale: locale, calendar: calendar, timeZone: timeZone)
+                        let details = formatSpan(span.start..<span.end, strings.environment.locale, strings.environment.calendar, strings.environment.timeZone)
                         return ChartAccessibilityData.Point(
                             x: span.start.timeIntervalSinceReferenceDate, y: span.end.timeIntervalSince(span.start),
                             label: strings.localized("\(name)\n\(details.interval) (\(details.duration))"))
@@ -165,7 +175,7 @@ public struct SwimlaneTimeline: View {
 
     private func spanText(_ lane: Lane, index: Int) -> Text {
         let span = lane.spans[index]
-        let details = chartSpanDetails(span.start..<span.end, locale: locale, calendar: calendar, timeZone: timeZone)
+        let details = formatSpan(span.start..<span.end, locale, calendar, timeZone)
         return Text("\(lane.name)\n\(details.interval) (\(details.duration))", bundle: .module)
     }
 }

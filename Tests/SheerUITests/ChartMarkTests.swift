@@ -224,6 +224,17 @@ struct ChartMarkTests {
         }
         return (redPixels, greenPixels)
     }
+
+    @Test(arguments: [(150, 100.0, 0.0, 1.0), (500, 200.0, 0.0, 0.5), (100, 299.0, 0.0, 1.0), (100, 240.0, 2.0, 1.0)])
+    func sparkbarKeepsEveryBarWide(count: Int, width: CGFloat, gap: CGFloat, pixel: CGFloat) {
+        let spans = Sparkbar.barSpans(count: count, width: width, gap: gap, pixel: pixel)
+        let step = (width + gap) / CGFloat(count)
+        #expect(spans.count == count)
+        #expect(spans.first?.lowerBound == 0)
+        #expect(abs((spans.last?.upperBound ?? 0) - width) < 0.001)
+        #expect(spans.allSatisfy { $0.upperBound - $0.lowerBound >= min(pixel, step - gap) - 0.001 })
+        #expect(zip(spans, spans.dropFirst()).allSatisfy { $0.upperBound <= $1.lowerBound + 0.001 })
+    }
 }
 
 @Observable @MainActor private final class MarkUpdate {
