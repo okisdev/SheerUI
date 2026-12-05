@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import SwiftUI
 
 /// Every fixed length the app draws with.
@@ -40,18 +44,39 @@ public enum Metrics {
     static let placeholderLabelHeight: CGFloat = 11
     static let stateDot: CGFloat = 9
     public static let stepMark: CGFloat = 14
+    #if os(iOS)
+    static let settingsIcon: CGFloat = 28
+    #else
     static let settingsIcon: CGFloat = 22
+    #endif
     static let menuBarArtwork: CGFloat = 18
     public static let searchWidth: CGFloat = 220
     static let narrowSearchWidth: CGFloat = 180
     static let meterWidth: CGFloat = 80
     static let menuMeterWidth: CGFloat = 72
     static let ringSize: CGFloat = 40
+    static let tabItemWidth: CGFloat = 64
+    static let tabItemHeight: CGFloat = 44
+    /// How far ahead, in seconds of the finger's speed, a released tab bar looks for the place a throw was heading to.
+    static let tabThrowLookahead: CGFloat = 0.06
+    #if os(iOS)
+    static let figureWidth: CGFloat = 100
+    #else
     static let figureWidth: CGFloat = 150
+    #endif
     static let titlebarHeight = sidebarTop - space6
 
+    #if os(iOS)
+    public static let cardRadius: CGFloat = 26
+    #else
     public static let cardRadius: CGFloat = 16
+    #endif
+    #if os(iOS)
+    /// A phone's 26 point corners need the content further in than a Mac card's.
+    public static let cardInset: CGFloat = 20
+    #else
     public static let cardInset: CGFloat = 12
+    #endif
     public static let pagePadding: CGFloat = 24
     public static let sectionSpacing: CGFloat = 20
     public static let rowHeight: CGFloat = 36
@@ -63,7 +88,12 @@ public enum Metrics {
     public static let sidebarTop: CGFloat = 52
     public static let sheetInset: CGFloat = 8
     public static let sheetRadius: CGFloat = 14
+    #if os(iOS)
+    /// A phone's screen gutter.
+    public static let pageInset: CGFloat = 16
+    #else
     public static let pageInset: CGFloat = 28
+    #endif
     /// A header's top padding, set so the title's letters start as far from the top edge as the page's content does from the side.
     public static let pageTop: CGFloat = pageInset - (headerHeight - titleCapHeight) / 2
     /// The height of a page title's capitals, which the eye takes for the top of the title.
@@ -73,8 +103,20 @@ public enum Metrics {
     static let barPadding: CGFloat = barInset - (headerHeight - control) / 2
     public static let listRowHeight: CGFloat = 44
     public static let control: CGFloat = 30
+    #if os(iOS)
+    /// A form row on a phone is a touch target tall with its padding, and no taller.
+    static let formRow: CGFloat = 38
+    static let formRowPadding: CGFloat = 6
+    #else
+    static let formRow: CGFloat = control
+    static let formRowPadding: CGFloat = space7
+    #endif
     public static let rowControl: CGFloat = 26
+    #if os(iOS)
+    public static let groupRadius: CGFloat = 26
+    #else
     public static let groupRadius: CGFloat = 14
+    #endif
     public static let nestedRowHeight: CGFloat = 36
     public static let disclosureColumn: CGFloat = 14
     public static let rowArtwork: CGFloat = 28
@@ -84,14 +126,26 @@ public enum Metrics {
 
 /// The app's grounds: the window behind the sidebar, and the sheet the selected page sits on.
 extension ShapeStyle where Self == Color {
+    #if os(macOS)
     public static var settingsPage: Color { Color(nsColor: .windowBackgroundColor) }
-    public static var settingsCard: Color { Color.primary.opacity(0.045) }
     public static var sheet: Color { Color(nsColor: .textBackgroundColor) }
+    #else
+    public static var settingsPage: Color { Color(uiColor: .systemGroupedBackground) }
+    public static var sheet: Color { Color(uiColor: .systemBackground) }
+    #endif
+
+    public static var settingsCard: Color { Color.primary.opacity(0.045) }
     public static var controlFill: Color { Color.primary.opacity(0.06) }
     public static var hoverFill: Color { Color.primary.opacity(0.045) }
     public static var selectedFill: Color { Color.primary.opacity(0.08) }
     public static var hairline: Color { Color.primary.opacity(0.07) }
+    #if os(iOS)
+    public static var groupFill: Color {
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.11) : UIColor(white: 0, alpha: 0.04) })
+    }
+    #else
     public static var groupFill: Color { Color.primary.opacity(0.035) }
+    #endif
 }
 
 /// The text roles the window's chrome and rows use, so every page sets type the same way.
@@ -102,7 +156,13 @@ extension Font {
     public static let rowMeta = Font.subheadline
     public static let sectionLabel = Font.headline
     /// A figure that answers the page, such as a count or a price, in the design the person chose for numbers.
-    public static func figure(design: Font.Design = .default) -> Font { .system(size: 20, weight: .medium, design: design) }
+    public static func figure(design: Font.Design = .default) -> Font {
+        #if os(iOS)
+        .system(.title2, design: design, weight: .semibold)
+        #else
+        .system(size: 20, weight: .medium, design: design)
+        #endif
+    }
 }
 
 extension Theme.Palette {

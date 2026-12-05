@@ -1,3 +1,4 @@
+#if os(macOS)
 import SwiftUI
 
 extension View {
@@ -131,3 +132,4 @@ public struct MenuPicker<Value: Hashable>: View {
         .accessibilityLabel(title)
     }
 }
+#endif

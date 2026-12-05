@@ -1,5 +1,7 @@
-import AppKit
 import SwiftUI
+
+#if os(macOS)
+import AppKit
 
 /// How wide a window's sidebar is: a fixed width, or a width the person drags within a range, remembered per window.
 public struct SidebarWidth: Sendable, Equatable {
@@ -358,6 +360,8 @@ private final class LayoutHook: NSView {
         needsLayout = true
     }
 }
+
+#endif
 
 extension View {
     /// Sets a page on the sheet: the bright rounded surface inset from the window's edges.

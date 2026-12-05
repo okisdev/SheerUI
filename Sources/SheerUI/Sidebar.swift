@@ -31,11 +31,13 @@ public struct SidebarList<Item: Hashable, Rows: View>: View {
         .focused($focused)
         .focusEffectDisabled()
         .simultaneousGesture(TapGesture().onEnded { focused = true })
+        #if os(macOS)
         .onMoveCommand { direction in
             let next = Self.step(from: selection, in: order, direction: direction)
             guard next != selection else { return }
             selection = next
         }
+        #endif
     }
 
     /// The first row lines up with the page header where it can, but never rises above `Metrics.sidebarTop`, so the window controls keep clear space under them.
@@ -43,11 +45,14 @@ public struct SidebarList<Item: Hashable, Rows: View>: View {
         max(Metrics.sidebarTop - Metrics.titlebarHeight, headerCenter - rowHeight / 2)
     }
 
+    #if os(macOS)
     nonisolated static func step(from selection: Item, in order: [Item], direction: MoveCommandDirection) -> Item {
         steppedSelection(from: selection, in: order, direction: direction, startAtEdge: false) ?? selection
     }
+    #endif
 }
 
+#if os(macOS)
 func steppedSelection<ID: Equatable>(from selection: ID?, in order: [ID], direction: MoveCommandDirection, startAtEdge: Bool = true) -> ID? {
     guard direction == .up || direction == .down else { return selection }
     guard let selection, let index = order.firstIndex(of: selection) else {
@@ -56,6 +61,8 @@ func steppedSelection<ID: Equatable>(from selection: ID?, in order: [ID], direct
     }
     return order[direction == .up ? max(0, index - 1) : min(order.count - 1, index + 1)]
 }
+
+#endif
 
 /// The sizes a sidebar row takes from the Sidebar icon size chosen in System Settings > Appearance, as the system's own sidebars do.
 struct SidebarScale {

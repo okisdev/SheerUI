@@ -1,3 +1,4 @@
+#if os(macOS)
 import SwiftUI
 
 // MARK: - Status item labels
@@ -677,3 +678,4 @@ extension ShapeStyle where Self == Color {
             })
     }
 }
+#endif

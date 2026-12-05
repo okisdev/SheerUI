@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
     name: "SheerUI",
     defaultLocalization: "en",
-    platforms: [.macOS(.v15)],
+    platforms: [.macOS(.v15), .iOS(.v18)],
     products: [
         .library(name: "SheerUI", targets: ["SheerUI"])
     ],

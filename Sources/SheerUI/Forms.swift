@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 public struct CardsFormStyle: FormStyle {
@@ -39,7 +38,9 @@ private struct CardsFormBody: View {
             ScrollView {
                 sections
                     .padding(.horizontal, theme.density.length(Metrics.pageInset))
-                    .padding(.top, theme.density.length(Metrics.space8))
+                    #if os(macOS)
+                .padding(.top, theme.density.length(Metrics.space8))
+                    #endif
                     .padding(.bottom, theme.density.length(Metrics.space24))
             }
             .scrollEdgesUnderBars()
@@ -60,7 +61,10 @@ extension FormStyle where Self == CardsFormStyle {
     public static var cards: CardsFormStyle { CardsFormStyle() }
 }
 
-public struct SettingsNotice<Action: View>: View {
+/// Something the page or its subject needs said before its content: a glyph and one sentence on a tint of its tone, with at most
+/// one action at the end. The sample state of an app, a device that needs attention or an update to restart for are notices; a
+/// message inside a form row is not.
+public struct Notice<Action: View>: View {
     @Environment(\.theme) private var theme
     let text: Text
     var systemImage = "arrow.clockwise.circle.fill"
@@ -85,16 +89,35 @@ public struct SettingsNotice<Action: View>: View {
                 .foregroundStyle(tint)
                 .accessibilityHidden(true)
             text
-                .font(theme.type.font(.body, standardStyle: .callout))
+                #if os(iOS)
+            .font(.subheadline.weight(.medium))
+                #else
+            .font(theme.type.font(.body, standardStyle: .callout))
+                #endif
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             action
                 .controlSize(theme.density.controlSize(.small))
         }
+        #if os(iOS)
+        // On a phone a notice is as round as the cards beside it and as tall as a row.
+        .padding(.horizontal, theme.density.length(Metrics.cardInset))
+        .padding(.vertical, theme.density.length(Metrics.space12))
+        .frame(minHeight: Metrics.formRow + 2 * Metrics.formRowPadding)
+        .foregroundStyle(theme.palette.ink)
+        .background(tint.opacity(0.12), in: .rect(cornerRadius: theme.radius.group, style: .continuous))
+        #else
         .padding(.horizontal, theme.density.length(Metrics.space12))
         .padding(.vertical, theme.density.length(Metrics.space10))
         .foregroundStyle(theme.palette.ink)
         .background(tint.opacity(0.12), in: .rect(cornerRadius: theme.radius.row))
+        #endif
+    }
+}
+
+extension Notice where Action == EmptyView {
+    public init(text: Text, systemImage: String, tint: Color) {
+        self.init(text: text, systemImage: systemImage, tint: tint) { EmptyView() }
     }
 }
 
@@ -175,19 +198,42 @@ private struct SettingsSection: View {
         VStack(alignment: .leading, spacing: length(Metrics.space8)) {
             if !section.header.isEmpty {
                 section.header
-                    .font(theme.type.sectionFont)
-                    .foregroundStyle(theme.palette.ink)
+                    #if os(iOS)
+                // On a phone a section's name is a quiet label over its card, starting where the rows' content starts.
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(theme.palette.secondaryInk)
+                .padding(.leading, length(Metrics.cardInset))
+                    #else
+                .font(theme.type.sectionFont)
+                .foregroundStyle(theme.palette.ink)
+                    #endif
                     .accessibilityAddTraits(.isHeader)
             }
             if !section.content.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(section.content.enumerated()), id: \.offset) { index, row in
-                        row
-                            .frame(maxWidth: .infinity, minHeight: length(Metrics.control), alignment: .leading)
-                            .padding(.vertical, length(Metrics.space7))
-                        if index < section.content.count - 1 {
+                    // Rows keep their own identity, so a row opening under another moves the ones below instead of rebuilding them.
+                    ForEach(section.content) { row in
+                        let isLast = row.id == section.content.last?.id
+                        let padded =
+                            row
+                            .frame(maxWidth: .infinity, minHeight: length(Metrics.formRow), alignment: .leading)
+                            .padding(.vertical, length(Metrics.formRowPadding))
+                        #if os(iOS)
+                        padded.overlayPreferenceValue(SettingsTextLeading.self) { anchor in
+                            if !isLast {
+                                GeometryReader { geometry in
+                                    Rectangle().fill(theme.palette.hairline).frame(height: 1)
+                                        .padding(.leading, anchor.map { geometry[$0].x } ?? 0)
+                                        .frame(maxHeight: .infinity, alignment: .bottom)
+                                }
+                            }
+                        }
+                        #else
+                        padded
+                        if !isLast {
                             Rectangle().fill(theme.palette.hairline).frame(height: 1)
                         }
+                        #endif
                     }
                 }
                 .padding(.horizontal, length(Metrics.cardInset))
@@ -196,11 +242,22 @@ private struct SettingsSection: View {
             }
             if !section.footer.isEmpty {
                 section.footer
-                    .font(theme.type.font(.body, standardStyle: .callout))
+                    #if os(iOS)
+                .textRole(.caption)
+                .padding(.horizontal, length(Metrics.cardInset))
+                    #else
+                .font(theme.type.font(.body, standardStyle: .callout))
+                    #endif
                     .foregroundStyle(theme.palette.secondaryInk)
             }
         }
     }
+}
+
+/// Where a row's text starts, so a phone's divider begins under the text and leaves the icon column clear.
+private struct SettingsTextLeading: PreferenceKey {
+    static let defaultValue: Anchor<CGPoint>? = nil
+    static func reduce(value: inout Anchor<CGPoint>?, nextValue: () -> Anchor<CGPoint>?) { value = value ?? nextValue() }
 }
 
 /// SF Symbols differ in width, so every icon gets the same column to keep titles aligned.
@@ -209,9 +266,13 @@ private struct SettingsLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: theme.density.length(Metrics.space10)) {
             configuration.icon
+                #if os(iOS)
+            .font(.title3)
+                #endif
                 .foregroundStyle(theme.palette.secondaryInk)
                 .frame(width: theme.density.length(Metrics.settingsIcon))
             configuration.title
+                .anchorPreference(key: SettingsTextLeading.self, value: .leading) { $0 }
         }
     }
 }
@@ -224,6 +285,11 @@ private struct SettingsRowStyle: LabeledContentStyle {
                 .frame(maxWidth: .infinity, alignment: .leading)
             configuration.content
                 .foregroundStyle(theme.palette.secondaryInk)
+                #if os(iOS)
+            // A value stays on one line beside its label; it shrinks a little before it would wrap.
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+                #endif
         }
     }
 }

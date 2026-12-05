@@ -1,9 +1,5 @@
 import SwiftUI
 
-private extension FocusedValues {
-    @Entry var timeRangeEditorFocused: Bool?
-}
-
 public enum TimeRangeSelection<Preset: Hashable>: Hashable {
     case preset(Preset)
     case custom(start: Date, end: Date)
@@ -69,6 +65,11 @@ struct TimeRangeDraft {
         if !calendar.isDate(start, equalTo: end, toGranularity: .year) { style = style.year() }
         return style.format(start..<end)
     }
+}
+
+#if os(macOS)
+private extension FocusedValues {
+    @Entry var timeRangeEditorFocused: Bool?
 }
 
 public struct TimeRangeControl<Preset: Hashable>: View {
@@ -269,3 +270,4 @@ private struct TimeRangeEditor: View {
         .onHover { if $0 { navigator?.highlight(nil) } }
     }
 }
+#endif

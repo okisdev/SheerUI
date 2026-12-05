@@ -220,8 +220,15 @@ private struct FigureContent: View {
                 }
                 sparkline.transaction { $0.animation = nil }
             }
+            #if os(iOS)
+            // Three figures share a phone's width, so a label or detail takes a second line rather than losing its end, and the
+            // figure starts on the page's margin line because nothing hovers it.
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+            #else
             .lineLimit(1)
             .padding(theme.density.length(Metrics.space10))
+            #endif
             .frame(minWidth: theme.density.length(Metrics.figureWidth), maxWidth: .infinity, alignment: .topLeading)
             .contentShape(.rect(cornerRadius: theme.radius.row))
             .accessibilityElement(children: .combine)

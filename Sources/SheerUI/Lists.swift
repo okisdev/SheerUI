@@ -193,22 +193,26 @@ private struct GroupedListSelection<ID: Hashable>: ViewModifier {
         ScrollViewReader { proxy in
             content
                 .environment(\.selectedListRowID, selection.map { AnyHashable($0) })
-                .environment(\.marksListSelection, keyboarding)
+                #if os(macOS)
+            .environment(\.marksListSelection, keyboarding)
+                #endif
                 .environment(\.listRowsUseAnyHashableIDs, ID.self == AnyHashable.self)
                 .backgroundPreferenceValue(SelectedRowActions.self) { actions in
                     Color.clear
                         .focusable()
                         .focused($focused)
                         .focusEffectDisabled()
-                        .onMoveCommand { direction in
-                            if let disclosure = actions?.disclosure, direction == .left || direction == .right {
-                                disclosure.wrappedValue = direction == .right
-                                return
-                            }
-                            keyboarding = true
-                            let next = steppedSelection(from: selection, in: order, direction: direction)
-                            if selection != next { selection = next }
+                        #if os(macOS)
+                    .onMoveCommand { direction in
+                        if let disclosure = actions?.disclosure, direction == .left || direction == .right {
+                            disclosure.wrappedValue = direction == .right
+                            return
                         }
+                        keyboarding = true
+                        let next = steppedSelection(from: selection, in: order, direction: direction)
+                        if selection != next { selection = next }
+                    }
+                        #endif
                         .onKeyPress(.return) {
                             guard let selection, order.contains(selection), let open = actions?.open else { return .ignored }
                             open()
@@ -457,7 +461,7 @@ public struct LazyRows<Data: RandomAccessCollection, Row: View>: View where Data
     }
 }
 
-/// One meta line where rows would be, such as when a search matches nothing.
+/// One meta line where rows would be, such as when a search matches nothing; on a phone, the one line of an empty card.
 public struct EmptyLine: View {
     @Environment(\.theme) private var theme
     let text: Text
@@ -471,12 +475,19 @@ public struct EmptyLine: View {
     }
 
     public var body: some View {
+        #if os(iOS)
+        // On a phone the line stands in a card's place of rows: as tall as a row, inset like one by the card around it.
+        text.font(.subheadline).foregroundStyle(theme.palette.secondaryInk).fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.vertical, 6)
+        #else
         text
             .textRole(.rowMeta)
             .foregroundStyle(theme.palette.secondaryInk)
             .padding(.horizontal, theme.density.length(Metrics.pageInset))
             .padding(.vertical, theme.density.length(Metrics.space8))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        #endif
     }
 }
 

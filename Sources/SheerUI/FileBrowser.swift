@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import Darwin
 import Observation
@@ -443,3 +444,4 @@ final class FileBrowserModel {
         do { try operation() } catch { actionFailure = error.localizedDescription }
     }
 }
+#endif

@@ -46,11 +46,13 @@ public struct KeyHint: View {
     }
 
     nonisolated private static func keyGlyph(_ key: KeyEquivalent) -> String {
+        #if os(macOS)
         if let scalar = key.character.unicodeScalars.first {
             let code = Int(scalar.value)
             let first = NSEvent.SpecialKey.f1.rawValue
             if (first...NSEvent.SpecialKey.f35.rawValue).contains(code) { return "F" + String(code - first + 1) }
         }
+        #endif
         let glyph =
             switch key {
             case .upArrow: "↑"

@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import SwiftUI
 
@@ -546,3 +547,4 @@ private struct PopUpAnchorView: NSViewRepresentable {
 
     static func dismantleNSView(_ view: NSView, coordinator: PopUpPresenter) { coordinator.close() }
 }
+#endif
