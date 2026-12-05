@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.11
+
+- `MonthCalendar(selection:minimum:maximum:)` takes a `maximum` day: later days cannot be chosen and the next month button stops at its month
+- `FormSheet(dismissible: false)` draws no Cancel and ignores Escape, so a window that only finishes, such as a first launch window, can use it
+- a pop up in a window too small to hold it lines up with the control's leading edge when the screen has room, and pop ups read leading and trailing from the layout direction, so right to left layouts align from the right
+- a pop up opened while accessibility is on exposes its menu rows, captions and selection to VoiceOver and accessibility clients
+- stacked and mirrored `SampleChart`s no longer interpolate every series at every other series' dates: 50 series of 1000 staggered points build about 143 thousand points instead of 2.5 million
+- `Scatter`, `Sparkbar`, `StateStrip` and `SwimlaneTimeline` draw their marks in one canvas, `Scatter` keeps its nearest point index until its data or size changes, and their accessibility text is formatted only when it is read
+- `ActivityCalendar` draws at most 522 weeks ending with the latest day and drops dates that are not finite, so one stray early date cannot stretch it across decades
+
 ## 0.1.10
 
 - every chart is one accessibility element: its label is the chart's title (or its summary when it has none), its value is the key reading, and an `AXChartDescriptor` built on demand carries every plotted point, so VoiceOver keeps the audio graph and data table while an accessibility client no longer resolves a label per bar, run or dot; switching between pages of charts takes about 40% less main thread time and its longest stall drops from about 250 ms to 50 ms

@@ -92,6 +92,29 @@ struct HeatmapChartTests {
         }
     }
 
+    @Test func strayDatesCannotStretchTheCalendar() throws {
+        let calendar = try calendar("GMT", firstWeekday: 1)
+        let last = try Date("2026-03-04T12:00:00Z", strategy: .iso8601)
+        let samples: [(date: Date, value: Double?)] = [
+            (Date(timeIntervalSince1970: 0), 9), (Date(timeIntervalSinceReferenceDate: .nan), 7), (Date(timeIntervalSinceReferenceDate: .infinity), 7),
+            (last, 1)
+        ]
+        let weeks = ActivityCalendar.buckets(for: samples, calendar: calendar)
+        #expect(weeks.count == ActivityCalendar.maximumWeeks)
+        let values = weeks.flatMap { $0.days.compactMap { $0?.value } }
+        #expect(values == [1])
+        #expect(weeks.last?.days.compactMap { $0 }.last.map { calendar.isDate($0.date, inSameDayAs: last) } == true)
+    }
+
+    @Test func weekCapKeepsTheFirstDayWhenTheLastWeekStartsAfterMidnight() throws {
+        let calendar = try calendar("America/Havana", firstWeekday: 1)
+        let first = try Date("2015-03-15T17:00:00Z", strategy: .iso8601)
+        let last = try Date("2025-03-09T16:00:00Z", strategy: .iso8601)
+        let weeks = ActivityCalendar.buckets(for: [(first, 42), (last, 1)], calendar: calendar)
+        #expect(weeks.count == ActivityCalendar.maximumWeeks)
+        #expect(weeks.flatMap { $0.days.compactMap { $0?.value } } == [42, 1])
+    }
+
     @Test func quantilesUseBucketRanksAndKeepTiesTogether() {
         let steps = HeatmapScale(values: [4000, 0, nil, -2, 4, 20, 60, -3]).steps
         #expect([-3, -2, 0, 4, 20, 60, 4000].map { steps[Double($0)] } == Array(0..<7))

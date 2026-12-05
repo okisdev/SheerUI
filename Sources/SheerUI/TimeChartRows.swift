@@ -27,6 +27,13 @@ struct RowTimeScale {
     let domain: ClosedRange<Date>
     let width: CGFloat
 
+    func drawingFrame(_ frame: CGRect, pixel: CGFloat, direction: LayoutDirection) -> CGRect {
+        let x = direction == .rightToLeft ? width - frame.maxX : frame.minX
+        let left = (x / pixel).rounded() * pixel
+        let right = ((x + frame.width) / pixel).rounded() * pixel
+        return CGRect(x: left, y: frame.minY, width: right - left, height: frame.height)
+    }
+
     func x(_ date: Date) -> CGFloat {
         let duration = domain.upperBound.timeIntervalSince(domain.lowerBound)
         guard duration > 0 else { return width / 2 }

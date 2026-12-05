@@ -105,6 +105,9 @@ public struct ActivityCalendar: View {
         public fileprivate(set) var monthLabels: [Date]
     }
 
+    /// The most week columns the calendar draws, about ten years, so one stray early date cannot stretch it across decades.
+    nonisolated static let maximumWeeks = 522
+
     @Environment(\.heatmapCalendar) private var calendar
     @Environment(\.locale) private var locale
     @Environment(\.theme) private var theme
@@ -121,10 +124,17 @@ public struct ActivityCalendar: View {
         self.format = format
     }
 
-    /// Week columns spanning the first through last local day, averaging finite observations on the same day.
+    /// Week columns spanning the first through last local day, at most `maximumWeeks` ending with the last, averaging finite observations on the same day. Dates that are not finite are dropped.
     public nonisolated static func buckets(for days: [(date: Date, value: Double?)], calendar: Calendar) -> [Week] {
-        let groups = Dictionary(grouping: days) { calendar.startOfDay(for: $0.date) }
+        let finite = days.filter { $0.date.timeIntervalSinceReferenceDate.isFinite }
+        let groups = Dictionary(grouping: finite) { calendar.startOfDay(for: $0.date) }
         guard var date = groups.keys.min(), let last = groups.keys.max() else { return [] }
+        if let lastWeek = calendar.dateInterval(of: .weekOfYear, for: last)?.start,
+            let shifted = calendar.date(byAdding: .weekOfYear, value: 1 - maximumWeeks, to: lastWeek)
+        {
+            let earliest = calendar.startOfDay(for: shifted)
+            if earliest > date { date = earliest }
+        }
         var weeks: [Week] = []
         var monthEnd = date
         while date <= last {

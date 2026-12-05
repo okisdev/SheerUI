@@ -7,6 +7,54 @@ import Testing
 
 @MainActor
 struct SampleChartPerformanceTests {
+    @Test(arguments: [(SampleChart.Mode.stacked, 49.0), (.mirrored, -48.0), (.mirroredStacked(below: [1, 3]), 47.0)])
+    func staggeredStacksBoundPointCount(mode: SampleChart.Mode, layersBelow: Double) {
+        let series = (0..<50).map { index in
+            let points = (0..<1000).map { sample in
+                let spike = index == 17 && sample == 250 ? 1000.0 : 0.0
+                let time = Double(sample * 50 + index)
+                return (Date(timeIntervalSinceReferenceDate: time), time + spike)
+            }
+            return ChartSeries(name: Text(verbatim: "Series \(index)"), slot: index, points: points)
+        }
+        let data = SampleChartData(series: series, mode: mode, ceiling: nil, minimumPeak: 1)
+        let count = data.segments.reduce(0) { $0 + $1.points.count }
+        #expect(data.moments.count == 50_000)
+        #expect(data.columns.reduce(0) { $0 + $1.entries.count } == 50_000)
+        #expect(data.segments.count == 50)
+        #expect(count <= 3 * 50_000)
+
+        let date = Date(timeIntervalSinceReferenceDate: 25_049)
+        let top = data.segments.last?.points.first { $0.date == date }
+        let sign = layersBelow.sign == .minus ? -1.0 : 1.0
+        #expect(abs((top?.start ?? .nan) - 25_049 * layersBelow) < 1e-8)
+        #expect(abs((top?.end ?? .nan) - 25_049 * (layersBelow + sign)) < 1e-8)
+        #expect(top?.value == 25_049)
+
+        let lastSharedDate = Date(timeIntervalSinceReferenceDate: 49_950)
+        let lastShared = data.segments.last?.points.first { $0.date == lastSharedDate }
+        #expect(abs((lastShared?.end ?? .nan) - 49_950 * (layersBelow + sign)) < 1e-8)
+
+        let peakDate = Date(timeIntervalSinceReferenceDate: 12_517)
+        let peak = data.segments.last?.points.first { $0.date == peakDate }
+        #expect(abs((peak?.start ?? .nan) - (12_517 * layersBelow + sign * 1000)) < 1e-8)
+    }
+
+    @Test func staggeredStackInterpolatesWithinEachRun() {
+        let dates = (0...5).map { Date(timeIntervalSinceReferenceDate: Double($0)) }
+        let series = [
+            ChartSeries(name: "Base", slot: 0, points: [(dates[0], 2), (dates[2], 6), (dates[3], nil), (dates[5], 3)]),
+            ChartSeries(name: "Middle", slot: 1, points: [(dates[1], 1), (dates[5], 5)]),
+            ChartSeries(name: "Top", slot: 2, points: [(dates[2], 8), (dates[4], 4)])
+        ]
+        let data = SampleChartData(series: series, mode: .stacked, ceiling: nil, minimumPeak: 1)
+        #expect(data.segments.map(\.series) == [0, 0, 1, 2])
+        #expect(data.segments.map { $0.points.map(\.date) } == [Array(dates[0...2]), [dates[5]], Array(dates[1...5]), Array(dates[2...4])])
+        #expect(data.segments.map { $0.points.map(\.start) } == [[0, 0, 0], [0], [4, 6, 0, 0, 3], [8, 3, 4]])
+        #expect(data.segments.map { $0.points.map(\.end) } == [[2, 4, 6], [3], [5, 8, 3, 4, 8], [16, 9, 8]])
+        #expect(data.segments.map { $0.points.map(\.value) } == [[2, 4, 6], [3], [1, 2, 3, 4, 5], [8, 6, 4]])
+    }
+
     @Test func descriptorUsesCallerNamesAndLocalizesResourcesInOriginalSeriesOrder() {
         let date = Date(timeIntervalSinceReferenceDate: 0)
         let points = [(date: date, value: 1.0)]

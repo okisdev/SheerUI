@@ -4,6 +4,66 @@ import Testing
 @testable import SheerUI
 
 struct ScatterTests {
+    @MainActor @Test func tenThousandPointsOnlyFormatAxisTicksDuringRendering() throws {
+        let points = (0..<10_000).map { index in
+            Scatter.Point(id: index, name: "Point", slot: 0, x: -Double(index + 1), y: Double(index + 1))
+        }
+        var formatted: [Double] = []
+        let format: (Double) -> String = { value in
+            formatted.append(value)
+            return String(value)
+        }
+        let chart = Scatter(points: points, x: "X", y: "Y", xFormat: format, yFormat: format, logX: true)
+        let renderer = ImageRenderer(content: chart.frame(width: 360, height: 180).environment(\.accessibilityEnabled, true))
+        _ = try #require(renderer.cgImage)
+        #expect(!formatted.isEmpty)
+        #expect(formatted.count < 100)
+        #expect(formatted.allSatisfy { $0 >= 0 })
+    }
+
+    @MainActor @Test func repeatedMarkBodiesReuseTheProjectedIndex() throws {
+        let coordinates = [CGPoint(x: 10, y: 10), CGPoint(x: 20, y: 20)]
+        var projections = 0
+        var colors: [Int] = []
+        func marks(
+            _ slot: Int, width: CGFloat = 80, hidden: Set<Int> = [], centers: [CGPoint?]? = nil, direction: LayoutDirection = .leftToRight
+        ) -> ScatterMarks {
+            ScatterMarks(
+                input: .init(
+                    coordinates: centers ?? coordinates, hidden: hidden, size: CGSize(width: width, height: 40), logX: false, logY: false,
+                    direction: direction),
+                project: { point in
+                    projections += 1
+                    return point
+                },
+                slot: { _ in
+                    colors.append(slot)
+                    return slot
+                }, label: { _ in Text("Point") })
+        }
+        let renderer = ImageRenderer(content: marks(0))
+        _ = try #require(renderer.cgImage)
+        #expect(projections == 2)
+        for slot in 1...3 {
+            renderer.content = marks(slot)
+            _ = try #require(renderer.cgImage)
+            #expect(colors.last == slot)
+            #expect(projections == 2)
+        }
+        renderer.content = marks(0, width: 90)
+        _ = try #require(renderer.cgImage)
+        #expect(projections == 4)
+        renderer.content = marks(0, width: 90, hidden: [0])
+        _ = try #require(renderer.cgImage)
+        #expect(projections == 5)
+        renderer.content = marks(0, width: 90, hidden: [0], centers: [.zero, CGPoint(x: 30, y: 20)])
+        _ = try #require(renderer.cgImage)
+        #expect(projections == 6)
+        renderer.content = marks(0, width: 90, hidden: [0], centers: [.zero, CGPoint(x: 30, y: 20)], direction: .rightToLeft)
+        _ = try #require(renderer.cgImage)
+        #expect(projections == 7)
+    }
+
     @Test func logTicksSpanFractionalAndWholeDecades() {
         let axis = ScatterAxis(values: [0.013, 35], logarithmic: true)
         #expect(axis.domain == 0.01...100)

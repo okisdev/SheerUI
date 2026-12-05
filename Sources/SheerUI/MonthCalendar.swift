@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A month of days to pick one from, paged by month: the chosen day is filled with the accent, today is set in it, and days before `minimum` cannot be chosen. Choosing a day keeps the selection's time of day.
+/// A month of days to pick one from, paged by month: the chosen day is filled with the accent, today is set in it, and days before `minimum` or after `maximum` cannot be chosen. Choosing a day keeps the selection's time of day.
 public struct MonthCalendar: View {
     private enum Selection {
         case day(Binding<Date>)
@@ -18,23 +18,30 @@ public struct MonthCalendar: View {
 
     private let selection: Selection
     private let minimum: Date?
+    private let maximum: Date?
     @State private var pagedMonth: Date?
     @Environment(\.theme) private var theme
     @Environment(\.calendar) private var calendar
 
-    public init(selection: Binding<Date>, minimum: Date? = nil) {
+    public init(selection: Binding<Date>, minimum: Date? = nil, maximum: Date? = nil) {
         self.selection = .day(selection)
         self.minimum = minimum
+        self.maximum = maximum
     }
 
     init(range: ClosedRange<Date>, choose: @escaping (Date) -> Void) {
         selection = .range(range, choose)
         minimum = nil
+        maximum = nil
     }
 
     private var month: Date {
         let date = pagedMonth ?? selection.dates.lowerBound
         return calendar.dateInterval(of: .month, for: date)?.start ?? date
+    }
+
+    private var nextMonth: Date {
+        calendar.dateInterval(of: .month, for: month)?.end ?? month
     }
 
     public var body: some View {
@@ -51,6 +58,7 @@ public struct MonthCalendar: View {
                 Button(String(localized: "Previous Month", bundle: .module), systemImage: "chevron.left") { page(-1) }
                     .disabled(minimum.map { month <= $0 } ?? false)
                 Button(String(localized: "Next Month", bundle: .module), systemImage: "chevron.right") { page(1) }
+                    .disabled(maximum.map { nextMonth > $0 } ?? false)
             }
             .buttonStyle(.circle(size: Metrics.rowControl))
             .padding(.leading, theme.density.length(6))
@@ -70,7 +78,7 @@ public struct MonthCalendar: View {
                                     day: day, size: cell,
                                     selected: dayStart == first || dayStart == last,
                                     inRange: first < dayStart && dayStart < last, today: calendar.isDateInToday(day),
-                                    enabled: minimum.map { calendar.startOfDay(for: $0) <= day } ?? true
+                                    enabled: (minimum.map { calendar.startOfDay(for: $0) <= day } ?? true) && (maximum.map { dayStart <= $0 } ?? true)
                                 ) { choose(day) }
                             } else {
                                 Color.clear.frame(width: cell, height: cell)

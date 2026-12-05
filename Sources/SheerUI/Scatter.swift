@@ -60,8 +60,10 @@ private struct ScatterPlot<ID: Hashable>: View {
     typealias Point = Scatter.Point<ID>
     @Environment(\.chartHiddenSeries) private var hidden
     @Environment(\.theme) private var theme
+    @Environment(\.layoutDirection) private var direction
     @Environment(\.pixelLength) private var pixel
-    private let indexed: [(offset: Int, element: Point)]
+    private let points: [Point]
+    private let coordinates: [CGPoint?]
     private let x: Text
     private let y: Text
     private let xFormat: (Double) -> String
@@ -73,80 +75,75 @@ private struct ScatterPlot<ID: Hashable>: View {
     init(
         points: [Point], x: Text, y: Text, xFormat: @escaping (Double) -> String, yFormat: @escaping (Double) -> String, logX: Bool = false, logY: Bool = false
     ) {
-        indexed = points.enumerated().filter { $0.element.x.isFinite && $0.element.y.isFinite }
-        let points = indexed.map(\.element)
+        self.points = points
+        coordinates = points.map { $0.x.isFinite && $0.y.isFinite ? CGPoint(x: $0.x, y: $0.y) : nil }
+        let finite = coordinates.compactMap { $0 }
         self.x = x
         self.y = y
         self.xFormat = xFormat
         self.yFormat = yFormat
-        xAxis = ScatterAxis(values: points.map(\.x), logarithmic: logX)
-        yAxis = ScatterAxis(values: points.map(\.y), logarithmic: logY)
+        xAxis = ScatterAxis(values: finite.map { Double($0.x) }, logarithmic: logX)
+        yAxis = ScatterAxis(values: finite.map { Double($0.y) }, logarithmic: logY)
     }
 
     var body: some View {
-        let points = indexed.compactMap { hidden.contains($0.offset) ? nil : $0.element }
-        Chart(points) { point in
-            PointMark(x: .value(x, xAxis.plotted(point.x)), y: .value(y, yAxis.plotted(point.y)))
-                .symbolSize(CGSize(width: 7, height: 7))
-                .foregroundStyle(ChartPalette.color(point.slot).opacity(0.8))
-        }
-        .chartXScale(domain: xAxis.domain, range: .plotDimension(padding: 6), type: xAxis.logarithmic ? .log : .linear)
-        .chartYScale(domain: yAxis.domain, range: .plotDimension(padding: 6), type: yAxis.logarithmic ? .log : .linear)
-        .chartXAxis { marks(axis: xAxis, dimension: .horizontal, format: xFormat) }
-        .chartYAxis { marks(axis: yAxis, dimension: .vertical, format: yFormat) }
-        .chartXAxisLabel(position: .bottom, alignment: .center) { x.textRole(.rowMeta) }
-        .chartYAxisLabel(position: .leading, alignment: .center) { y.textRole(.rowMeta) }
-        .chartOverlay { proxy in
-            Color.clear.preference(key: ChartPlotGeometry.self, value: proxy.plotFrame.map { .init(proxy: proxy, bounds: $0) })
-        }
-        .chartPointerOverlay { proxy, frame in
-            let locations = points.map { point -> CGPoint? in
-                guard let x = proxy.position(forX: xAxis.plotted(point.x)), let y = proxy.position(forY: yAxis.plotted(point.y)) else { return nil }
-                return CGPoint(x: x, y: y)
-            }
-            let order = ScatterSpatialIndex(locations)
-            Color.clear
-                .frame(width: frame.width, height: frame.height)
-                .modifier(
-                    ChartPlotHover { point, _, _ in
-                        if let point, let index = order.nearest(to: point), let center = locations[index] {
-                            Circle()
-                                .stroke(ChartPalette.color(points[index].slot), lineWidth: 1)
-                                .frame(width: 11, height: 11)
-                                .position(center)
-                            ChartTooltip(point: point) {
-                                Text("\(points[index].name)\n\(values(for: points[index]))", bundle: .module)
-                            }
-                        }
+        Chart { ChartContentBuilder.buildBlock() }
+            .chartXScale(domain: xAxis.domain, range: .plotDimension(padding: 6), type: xAxis.logarithmic ? .log : .linear)
+            .chartYScale(domain: yAxis.domain, range: .plotDimension(padding: 6), type: yAxis.logarithmic ? .log : .linear)
+            .chartXAxis { marks(axis: xAxis, dimension: .horizontal, format: xFormat) }
+            .chartYAxis { marks(axis: yAxis, dimension: .vertical, format: yFormat) }
+            .chartXAxisLabel(position: .bottom, alignment: .center) { x.textRole(.rowMeta) }
+            .chartYAxisLabel(position: .leading, alignment: .center) { y.textRole(.rowMeta) }
+            .chartOverlay { proxy in
+                GeometryReader { geometry in
+                    if let anchor = proxy.plotFrame {
+                        let frame = geometry[anchor]
+                        ScatterMarks(
+                            input: .init(
+                                coordinates: coordinates, hidden: hidden, size: frame.size, logX: xAxis.logarithmic, logY: yAxis.logarithmic,
+                                direction: direction),
+                            project: { coordinate in
+                                guard let point = proxy.position(for: (x: xAxis.plotted(coordinate.x), y: yAxis.plotted(coordinate.y))) else { return nil }
+                                return CGPoint(x: leadingX(point.x, width: frame.width), y: point.y)
+                            },
+                            slot: { points[$0].slot }, label: { Text("\(points[$0].name)\n\(values(for: points[$0]))", bundle: .module) }
+                        )
+                        .position(x: leadingX(frame.midX, width: geometry.size.width), y: frame.midY)
                     }
-                )
-                .position(x: frame.midX, y: frame.midY)
-                .accessibilityHidden(true)
-        }
-        .chartAccessibility(
-            summary: points.max { $0.y < $1.y }.map { Text("\($0.name)\n\(values(for: $0))", bundle: .module) } ?? Text("No data", bundle: .module)
-        ) { strings in
-            let xTitle = strings.resolve(x)
-            let yTitle = strings.resolve(y)
-            return ChartAccessibilityData(
-                xAxis: .number(xTitle, xFormat), yTitle: yTitle, yFormat: yFormat,
-                logX: xAxis.logarithmic ? xAxis.domain : nil, logY: yAxis.logarithmic ? yAxis.domain : nil,
-                series: Dictionary(grouping: points, by: \.slot).sorted { $0.key < $1.key }.map { slot, group in
-                    .init(
-                        name: strings.seriesName(slot),
-                        points: group.map { point in
-                            var label = strings.resolve(point.name)
-                            if xAxis.isFloored(point.x) || yAxis.isFloored(point.y) {
-                                let horizontal = xAxis.reading(point.x, format: xFormat, locale: strings.environment.locale)
-                                let vertical = yAxis.reading(point.y, format: yFormat, locale: strings.environment.locale)
-                                let values = strings.localized("\(xTitle): \(horizontal)\n\(yTitle): \(vertical)")
-                                label = strings.localized("\(label)\n\(values)")
-                            }
-                            return .init(x: xAxis.plotted(point.x), y: yAxis.plotted(point.y), label: label)
-                        })
-                })
-        }
-        .transaction { $0.animation = nil }
+                }
+            }
+            .chartAccessibility(
+                summary: visiblePoints.max { $0.y < $1.y }.map { Text("\($0.name)\n\(values(for: $0))", bundle: .module) } ?? Text("No data", bundle: .module)
+            ) { strings in
+                let xTitle = strings.resolve(x)
+                let yTitle = strings.resolve(y)
+                return ChartAccessibilityData(
+                    xAxis: .number(xTitle, xFormat), yTitle: yTitle, yFormat: yFormat,
+                    logX: xAxis.logarithmic ? xAxis.domain : nil, logY: yAxis.logarithmic ? yAxis.domain : nil,
+                    series: Dictionary(grouping: visiblePoints, by: \.slot).sorted { $0.key < $1.key }.map { slot, group in
+                        .init(
+                            name: strings.seriesName(slot),
+                            points: group.map { point in
+                                var label = strings.resolve(point.name)
+                                if xAxis.isFloored(point.x) || yAxis.isFloored(point.y) {
+                                    let horizontal = xAxis.reading(point.x, format: xFormat, locale: strings.environment.locale)
+                                    let vertical = yAxis.reading(point.y, format: yFormat, locale: strings.environment.locale)
+                                    let values = strings.localized("\(xTitle): \(horizontal)\n\(yTitle): \(vertical)")
+                                    label = strings.localized("\(label)\n\(values)")
+                                }
+                                return .init(x: xAxis.plotted(point.x), y: yAxis.plotted(point.y), label: label)
+                            })
+                    })
+            }
+            .transaction { $0.animation = nil }
+    }
+
+    private func leadingX(_ x: CGFloat, width: CGFloat) -> CGFloat {
+        direction == .rightToLeft ? width - x : x
+    }
+
+    private var visiblePoints: [Point] {
+        points.indices.compactMap { coordinates[$0] != nil && !hidden.contains($0) ? points[$0] : nil }
     }
 
     private func marks(axis: ScatterAxis, dimension: Axis, format: @escaping (Double) -> String) -> some AxisContent {
@@ -175,6 +172,53 @@ private struct ScatterPlot<ID: Hashable>: View {
         let horizontal = ChartAccessibilityText.deferred { [xAxis, xFormat, locale] in xAxis.reading(point.x, format: xFormat, locale: locale) }
         let vertical = ChartAccessibilityText.deferred { [yAxis, yFormat, locale] in yAxis.reading(point.y, format: yFormat, locale: locale) }
         return Text("\(x): \(horizontal)\n\(y): \(vertical)", bundle: .module).monospacedDigit()
+    }
+}
+
+struct ScatterMarks: View {
+    struct Input: Equatable {
+        let coordinates: [CGPoint?]
+        let hidden: Set<Int>
+        let size: CGSize
+        let logX: Bool
+        let logY: Bool
+        let direction: LayoutDirection
+    }
+
+    let input: Input
+    let project: (CGPoint) -> CGPoint?
+    let slot: (Int) -> Int
+    let label: (Int) -> Text
+    @State private var cache = ChartLayoutCache<Input, ScatterSpatialIndex>()
+
+    var body: some View {
+        let index = cache.value(for: input) {
+            ScatterSpatialIndex(
+                input.coordinates.enumerated().map { offset, coordinate in
+                    input.hidden.contains(offset) ? nil : coordinate.flatMap(project)
+                })
+        }
+        Canvas { context, _ in
+            for (offset, center) in index.locations.enumerated() {
+                guard let center else { continue }
+                let bounds = CGRect(x: center.x - 3.5, y: center.y - 3.5, width: 7, height: 7)
+                context.fill(Path(ellipseIn: bounds), with: .style(ChartPalette.color(slot(offset)).opacity(0.8)))
+            }
+        }
+        .layoutDirectionBehavior(.mirrors)
+        .frame(width: input.size.width, height: input.size.height)
+        .modifier(
+            ChartPlotHover { pointer, _, _ in
+                if let pointer, let offset = index.nearest(to: pointer), let center = index.locations[offset] {
+                    Circle()
+                        .stroke(ChartPalette.color(slot(offset)), lineWidth: 1)
+                        .frame(width: 11, height: 11)
+                        .position(center)
+                    ChartTooltip(point: pointer) { label(offset) }
+                }
+            }
+        )
+        .accessibilityHidden(true)
     }
 }
 
@@ -222,9 +266,11 @@ struct ScatterAxis {
 }
 
 struct ScatterSpatialIndex {
+    let locations: [CGPoint?]
     private let sorted: [(index: Int, center: CGPoint)]
 
     init(_ locations: [CGPoint?]) {
+        self.locations = locations
         sorted = locations.enumerated().compactMap { index, center in
             center.map { (index, $0) }
         }.sorted { $0.center.x < $1.center.x }

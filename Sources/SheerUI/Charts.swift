@@ -418,7 +418,14 @@ struct SampleChartScale {
 struct SampleChartData {
     struct Column {
         let date: Date
-        let samples: [Double?]
+        fileprivate let seriesCount: Int
+        var entries: [(series: Int, value: Double?)]
+
+        var samples: [Double?] {
+            var values = [Double?](repeating: nil, count: seriesCount)
+            for entry in entries { values[entry.series] = entry.value }
+            return values
+        }
     }
 
     struct Point {
@@ -461,18 +468,21 @@ struct SampleChartData {
         self.series = series
         self.valueScale = valueScale
         self.format = format
-        var values: [Date: [Double?]] = [:]
-        let empty = [Double?](repeating: nil, count: series.count)
+        var byDate: [Date: Column] = [:]
         for (index, item) in series.enumerated() {
+            var values: [Date: Double] = [:]
             for point in item.points where point.date.timeIntervalSinceReferenceDate.isFinite {
-                let sum = (values[point.date]?[index] ?? 0) + nonnegativeValue(point.value)
-                values[point.date, default: empty][index] = min(sum, .greatestFiniteMagnitude)
+                values[point.date] = min(values[point.date, default: 0] + nonnegativeValue(point.value), .greatestFiniteMagnitude)
             }
             for gap in item.gaps ?? [] where gap.timeIntervalSinceReferenceDate.isFinite {
-                values[gap, default: empty][index] = nil
+                values.removeValue(forKey: gap)
+                byDate[gap, default: Column(date: gap, seriesCount: series.count, entries: [])].entries.append((index, nil))
+            }
+            for (date, value) in values {
+                byDate[date, default: Column(date: date, seriesCount: series.count, entries: [])].entries.append((index, value))
             }
         }
-        let all = values.sorted { $0.key < $1.key }.map { Column(date: $0.key, samples: $0.value) }
+        let all = byDate.values.sorted { $0.date < $1.date }
         let oldest = all.first?.date ?? Date(timeIntervalSinceReferenceDate: 0)
         let newest = all.last?.date ?? oldest
         if let requestedDomain, requestedDomain.lowerBound.timeIntervalSinceReferenceDate.isFinite,
@@ -488,81 +498,197 @@ struct SampleChartData {
         }
         columns = all.filter { [domain] in domain.contains($0.date) }
         showsTimeAxis = requestedDomain != nil || !mode.isArea
-        let firstSample = all.first { $0.samples.contains { $0 != nil } }?.date
+        let firstSample = all.first { $0.entries.contains { $0.value != nil } }?.date
         recordingStart = firstSample.flatMap { [domain] date in
             requestedDomain != nil && date > domain.lowerBound && domain.contains(date) ? date : nil
         }
         self.references = references.filter { $0.value.isFinite }
         self.markers = markers.filter { [domain] in $0.date.timeIntervalSinceReferenceDate.isFinite && domain.contains($0.date) }
         moments = self.markers.isEmpty ? columns.map(\.date) : Set(columns.map(\.date) + self.markers.map(\.date)).sorted()
-        segments = Self.makeSegments(series: series, mode: mode, columns: columns, history: all)
+        let runs = Self.makeSegments(series: series, mode: mode, columns: columns, history: all)
+        segments = Self.stacked(runs, mode: mode, columns: columns)
         scale = SampleChartScale(segments: segments, mode: mode, ceiling: ceiling, minimumPeak: minimumPeak, references: self.references)
     }
 
     private static func makeSegments(series: [ChartSeries], mode: SampleChart.Mode, columns: [Column], history: [Column]) -> [Segment] {
-        var segments: [Segment] = []
-        for (index, item) in series.enumerated() {
+        guard let first = columns.first else { return [] }
+        let offset = history.insertionIndex(for: first.date, by: \.date)
+        let visible = offset..<(offset + columns.count)
+        var samples = Array(repeating: [(column: Int, value: Double?)](), count: series.count)
+        for (i, column) in history.enumerated() {
+            for entry in column.entries { samples[entry.series].append((i, entry.value)) }
+        }
+        var runs: [Run] = []
+        for (index, samples) in samples.enumerated() {
             var maximumInterval = TimeInterval.infinity
-            if item.gaps == nil {
-                let dates = history.compactMap { $0.samples[index] == nil ? nil : $0.date }
-                let intervals = zip(dates, dates.dropFirst()).map { $1.timeIntervalSince($0) }.sorted()
+            if series[index].gaps == nil {
+                let intervals = zip(samples, samples.dropFirst()).map { history[$1.column].date.timeIntervalSince(history[$0.column].date) }.sorted()
                 if !intervals.isEmpty { maximumInterval = 1.5 * intervals[(intervals.count - 1) / 2] }
             }
-            let runs = gapSegments(columns: columns, series: index, gaps: item.gaps, maximumInterval: maximumInterval)
-            for run in runs {
-                var points: [Point] = []
-                var previous: (index: Int, value: Double)?
-                for column in run {
-                    guard let sample = columns[column].samples[index] else { continue }
-                    let first = mode.isArea && mode != .area ? previous.map { $0.index + 1 } ?? column : column
-                    for i in first...column {
-                        let date = columns[i].date
-                        var value = sample
-                        if i < column, let previous {
-                            let origin = columns[previous.index].date
-                            let fraction = date.timeIntervalSince(origin) / columns[column].date.timeIntervalSince(origin)
-                            value = previous.value + (sample - previous.value) * fraction
-                        }
-                        points.append(Point(date: date, start: 0, end: value, value: value))
-                    }
-                    previous = (column, sample)
+            var previous: Date?
+            for sample in samples where visible.contains(sample.column) {
+                guard let value = sample.value else {
+                    previous = nil
+                    continue
                 }
-                segments.append(Segment(id: segments.count, series: index, points: points))
+                let date = history[sample.column].date
+                if previous.map({ date.timeIntervalSince($0) > maximumInterval }) ?? true {
+                    runs.append(Run(series: index, samples: []))
+                }
+                runs[runs.count - 1].samples.append((sample.column - offset, value))
+                previous = date
             }
         }
-        return stacked(segments, mode: mode)
+        let stacked = mode.isArea && mode != .area
+        let grid = stacked ? interpolationGrid(runs, columns: columns, seriesCount: series.count) : []
+        return runs.enumerated().map { id, run in
+            var points: [Point] = []
+            var next = grid.insertionIndex(for: run.samples[0].column, by: \.self)
+            for sample in run.samples {
+                let date = columns[sample.column].date
+                if let previous = points.last {
+                    while next < grid.count, grid[next] < sample.column {
+                        let moment = columns[grid[next]].date
+                        let fraction = moment.timeIntervalSince(previous.date) / date.timeIntervalSince(previous.date)
+                        let value = previous.value + (sample.value - previous.value) * fraction
+                        points.append(Point(date: moment, start: 0, end: value, value: value))
+                        next += 1
+                    }
+                }
+                if next < grid.count, grid[next] == sample.column { next += 1 }
+                points.append(Point(date: date, start: 0, end: sample.value, value: sample.value))
+            }
+            return Segment(id: id, series: run.series, points: points)
+        }
     }
 
-    private static func stacked(_ segments: [Segment], mode: SampleChart.Mode) -> [Segment] {
+    private struct Run {
+        let series: Int
+        var samples: [(column: Int, value: Double)]
+    }
+
+    private static func interpolationGrid(_ runs: [Run], columns: [Column], seriesCount: Int) -> [Int] {
+        let entryCount = columns.reduce(0) { $0 + $1.entries.count }
+        let budget = max(64, 2 * entryCount / seriesCount)
+        guard columns.count > budget else { return Array(columns.indices) }
+        var edges: Set<Int> = []
+        for run in runs {
+            let first = run.samples[0].column
+            let last = run.samples[run.samples.count - 1].column
+            edges.insert(first)
+            edges.insert(last)
+            if first > 0 { edges.insert(first - 1) }
+            if last + 1 < columns.count { edges.insert(last + 1) }
+        }
+        if edges.count > budget / 2 { edges.removeAll() }
+        let spacing = (columns.count - 1) / (budget - edges.count) + 1
+        var grid = Array(stride(from: 0, to: columns.count, by: spacing))
+        var bends = Array(repeating: 0.0, count: grid.count)
+        for run in runs {
+            let samples = run.samples
+            for (i, sample) in samples.enumerated() {
+                var bend = sample.value
+                if i > 0, i + 1 < samples.count {
+                    let before = samples[i - 1]
+                    let after = samples[i + 1]
+                    let origin = columns[before.column].date
+                    let fraction = columns[sample.column].date.timeIntervalSince(origin) / columns[after.column].date.timeIntervalSince(origin)
+                    bend = abs(sample.value - (before.value + (after.value - before.value) * fraction))
+                }
+                let bucket = sample.column / spacing
+                if bend > bends[bucket] {
+                    grid[bucket] = sample.column
+                    bends[bucket] = bend
+                }
+            }
+        }
+        return edges.isEmpty ? grid : edges.union(grid).sorted()
+    }
+
+    private static func stacked(_ segments: [Segment], mode: SampleChart.Mode, columns: [Column]) -> [Segment] {
         guard mode.isArea, mode != .area else { return segments }
-        var above: [Date: Double] = [:]
-        var below: [Date: Double] = [:]
+        let indices = Dictionary(uniqueKeysWithValues: columns.enumerated().map { ($1.date, $0) })
+        var above = StackBaseline(columns: columns)
+        var below = StackBaseline(columns: columns)
         return segments.map { segment in
             let downward = mode.stacksBelow(segment.series)
-            let points = segment.points.map { point in
-                let start = downward ? below[point.date, default: 0] : above[point.date, default: 0]
-                let end = start + (downward ? -point.value : point.value)
-                if downward { below[point.date] = end } else { above[point.date] = end }
-                return Point(date: point.date, start: start, end: end, value: point.value)
-            }
+            let points = downward ? below.add(segment, indices: indices, sign: -1) : above.add(segment, indices: indices, sign: 1)
             return Segment(id: segment.id, series: segment.series, points: points)
         }
     }
 
-    static func gapSegments(columns: [Column], series: Int, gaps: Set<Date>?, maximumInterval: TimeInterval) -> [[Int]] {
-        var runs: [[Int]] = []
-        var previous: Date?
-        for (i, column) in columns.enumerated() {
-            if gaps?.contains(column.date) == true { previous = nil }
-            guard column.samples[series] != nil else { continue }
-            if let previous, column.date.timeIntervalSince(previous) <= maximumInterval {
-                runs[runs.count - 1].append(i)
-            } else {
-                runs.append([i])
-            }
-            previous = column.date
+    private struct StackBaseline {
+        let columns: [Column]
+        var totals: [Double]
+        private var spans: [Int: (first: Double, last: Double)] = [:]
+        private var largestSpan = 1
+
+        init(columns: [Column]) {
+            self.columns = columns
+            totals = Array(repeating: 0, count: columns.count)
         }
-        return runs
+
+        mutating func add(_ segment: Segment, indices: [Date: Int], sign: Double) -> [Point] {
+            var previous: (index: Int, value: Double)?
+            return segment.points.map { point in
+                let i = indices[point.date]!
+                if let previous, previous.index + 1 < i {
+                    addSpan(from: previous.index, to: i, first: previous.value, last: sign * point.value)
+                }
+                let start = total(at: i)
+                let value = sign * point.value
+                totals[i] += value
+                previous = (i, value)
+                return Point(date: point.date, start: start, end: start + value, value: point.value)
+            }
+        }
+
+        // Between vertices the contribution is linear, so each aligned power-of-two span needs only its endpoint sums.
+        private mutating func addSpan(from lower: Int, to upper: Int, first: Double, last: Double) {
+            let origin = columns[lower].date
+            let duration = columns[upper].date.timeIntervalSince(origin)
+            func value(at date: Date) -> Double {
+                first + (last - first) * (date.timeIntervalSince(origin) / duration)
+            }
+            var i = lower + 1
+            while i < upper {
+                let level = min(i.trailingZeroBitCount, Int.bitWidth - 1 - (upper - i).leadingZeroBitCount)
+                let width = 1 << level
+                let start = value(at: columns[i].date)
+                if width == 1 {
+                    totals[i] += start
+                } else {
+                    let middle = i + width / 2
+                    var ends = spans[middle] ?? (0, 0)
+                    ends.first += start
+                    ends.last += value(at: columns[i + width - 1].date)
+                    spans[middle] = ends
+                    largestSpan = max(largestSpan, width)
+                }
+                i += width
+            }
+        }
+
+        private func total(at i: Int) -> Double {
+            var sum = totals[i]
+            var width = 2
+            while width <= largestSpan {
+                let lower = i - i % width
+                if let ends = spans[lower + width / 2] {
+                    let origin = columns[lower].date
+                    let fraction = columns[i].date.timeIntervalSince(origin) / columns[lower + width - 1].date.timeIntervalSince(origin)
+                    if i == lower {
+                        sum += ends.first
+                    } else if i == lower + width - 1 {
+                        sum += ends.last
+                    } else {
+                        sum += ends.first * (1 - fraction) + ends.last * fraction
+                    }
+                }
+                width *= 2
+            }
+            return sum
+        }
     }
 
     func nearest(to date: Date) -> Column? {
@@ -584,8 +710,14 @@ struct SampleChartData {
         guard target.value.isFinite else { return [:] }
         let horizon = 3 * domain.upperBound.timeIntervalSince(domain.lowerBound)
         var forecasts: [Int: SampleChartForecast] = [:]
+        var samples = Array(repeating: [(date: Date, value: Double)](), count: series.count)
+        for column in columns {
+            for entry in column.entries {
+                if let value = entry.value { samples[entry.series].append((column.date, value)) }
+            }
+        }
         for index in series.indices {
-            guard let forecast = SampleChartForecast(columns: columns, series: index, target: target, now: now) else { continue }
+            guard let forecast = SampleChartForecast(samples: samples[index], series: index, target: target, now: now) else { continue }
             if case .projected(let projection) = forecast, projection.crossing.timeIntervalSince(domain.upperBound) > horizon { continue }
             forecasts[index] = forecast
         }
@@ -595,7 +727,7 @@ struct SampleChartData {
     func displaying(hidden: Set<Int>, forecasts: [Int: SampleChartForecast] = [:]) -> Self {
         var drawing = self
         if !hidden.isEmpty {
-            drawing.segments = Self.stacked(segments.filter { !hidden.contains($0.series) }, mode: mode)
+            drawing.segments = Self.stacked(segments.filter { !hidden.contains($0.series) }, mode: mode, columns: columns)
         }
         guard !forecasts.isEmpty else { return drawing }
         let lastVisible = series.indices.last { !hidden.contains($0) }
@@ -684,8 +816,7 @@ enum SampleChartForecast {
     case reached(Date)
     case projected(SampleChartProjection)
 
-    init?(columns: [SampleChartData.Column], series: Int, target: ChartReference, now: Date) {
-        let samples = columns.compactMap { column in column.samples[series].map { (date: column.date, value: $0) } }
+    init?(samples: [(date: Date, value: Double)], series: Int, target: ChartReference, now: Date) {
         guard let first = samples.first, let last = samples.last, target.value.isFinite else { return nil }
         if last.value == target.value {
             self = .reached(now)

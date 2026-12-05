@@ -811,6 +811,87 @@ struct ReviewRegressionTests {
         #expect(next.isAccessibilitySelected?() != true)
     }
 
+    @Test(arguments: [true, false])
+    func formSheetOffersCancelOnlyWhenDismissible(_ dismissible: Bool) throws {
+        var finished = 0
+        let sheet = FormSheet(title: Text("Welcome"), action: Text("Done"), dismissible: dismissible, finish: { finished += 1 }) {
+            Text("Body")
+        }
+        let host = NSHostingView(rootView: sheet.environment(\.accessibilityEnabled, true))
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.setContentSize(host.fittingSize)
+        let done = try #require(layoutUntil(host) { accessibilityButton("Done", in: host) != nil } ? accessibilityButton("Done", in: host) : nil)
+        #expect((accessibilityButton("Cancel", in: host) != nil) == dismissible)
+        #expect(done.accessibilityPerformPress?() == true)
+        #expect(layoutUntil(host) { finished == 1 })
+    }
+
+    @Test func maximumDisablesLaterDaysAndTheNextMonth() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let locale = Locale(identifier: "en_US")
+        func date(_ month: Int, _ day: Int, _ hour: Int = 0) throws -> Date {
+            try #require(calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour)))
+        }
+        var selection = try date(3, 5, 9)
+        let content = MonthCalendar(selection: Binding(get: { selection }, set: { selection = $0 }), maximum: try date(3, 9, 15))
+            .environment(\.calendar, calendar)
+            .environment(\.timeZone, .gmt)
+            .environment(\.locale, locale)
+            .environment(\.accessibilityEnabled, true)
+        let host = NSHostingView(rootView: content)
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.setContentSize(host.fittingSize)
+        let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: .gmt).weekday(.wide).month(.wide).day()
+        let last = style.format(try date(3, 9))
+        let later = style.format(try date(3, 10))
+        try #require(layoutUntil(host) { accessibilityButton(later, in: host) != nil })
+        #expect(accessibilityButton(last, in: host)?.isAccessibilityEnabled?() == true)
+        #expect(accessibilityButton(later, in: host)?.isAccessibilityEnabled?() == false)
+        #expect(accessibilityButton("Next Month", in: host)?.isAccessibilityEnabled?() == false)
+        #expect(accessibilityButton("Previous Month", in: host)?.isAccessibilityEnabled?() == true)
+        let earlier = try #require(accessibilityButton(style.format(try date(3, 2)), in: host))
+        #expect(earlier.accessibilityPerformPress?() == true)
+        let chosen = try date(3, 2, 9)
+        #expect(layoutUntil(host) { selection == chosen })
+    }
+
+    @Test func maximumAtMidnightKeepsItsDayWhenTheMonthStartsAfterMidnight() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        let zone = try #require(TimeZone(identifier: "America/Santiago"))
+        calendar.timeZone = zone
+        let locale = Locale(identifier: "en_US")
+        func date(_ month: Int, _ day: Int, _ hour: Int = 0) throws -> Date {
+            try #require(calendar.date(from: DateComponents(year: 2024, month: month, day: day, hour: hour)))
+        }
+        func host(maximum: Date) throws -> NSHostingView<some View> {
+            let content = MonthCalendar(selection: .constant(try date(9, 5, 12)), maximum: maximum)
+                .environment(\.calendar, calendar)
+                .environment(\.timeZone, zone)
+                .environment(\.locale, locale)
+                .environment(\.accessibilityEnabled, true)
+            return NSHostingView(rootView: content)
+        }
+        let window = hostingWindow()
+        defer { window.close() }
+        let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: zone).weekday(.wide).month(.wide).day()
+        let tenth = style.format(try date(9, 10))
+        let inMonth = try host(maximum: try date(9, 10))
+        window.contentView = inMonth
+        window.setContentSize(inMonth.fittingSize)
+        try #require(layoutUntil(inMonth) { accessibilityButton(tenth, in: inMonth) != nil })
+        #expect(accessibilityButton(tenth, in: inMonth)?.isAccessibilityEnabled?() == true)
+        let nextMonth = try host(maximum: try date(10, 1))
+        window.contentView = nextMonth
+        window.setContentSize(nextMonth.fittingSize)
+        try #require(layoutUntil(nextMonth) { accessibilityButton("Next Month", in: nextMonth) != nil })
+        #expect(accessibilityButton("Next Month", in: nextMonth)?.isAccessibilityEnabled?() == true)
+    }
+
     @Test(arguments: [6, 20])
     func timeRangePanelOffersCalendarDaysFieldsAndPresets(presetCount: Int) throws {
         let model = RangeModel()
