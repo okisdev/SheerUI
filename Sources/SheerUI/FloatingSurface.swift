@@ -74,13 +74,13 @@ extension View {
         modifier(ControlGround(fill: fill, shape: shape, interactive: interactive, emphasized: emphasized))
     }
 
-    /// Room for a header drawn over the content by an overlay, such as one that shows commands the content sends up: content scrolls under it and fades at its edge on macOS 26; earlier, a plain inset.
+    /// Room for a header drawn over the content by an overlay, such as one that shows commands the content sends up: content scrolls under it, which the header's own ground covers; earlier systems, a plain inset.
     @ViewBuilder func floatingBarRoom(density: Theme.Density) -> some View {
         // A bar that draws nothing loses its scroll edge effect when the scroll view sits under a transparent title bar, so the room draws an invisible fill.
         let room = Color.black.opacity(0.001).frame(height: density.pageHeaderExtent).allowsHitTesting(false).accessibilityHidden(true)
         let spacing = density.length(Metrics.barPadding)
         if #available(macOS 26, *) {
-            safeAreaBar(edge: .top, spacing: spacing) { room }
+            safeAreaBar(edge: .top, spacing: spacing) { room }.scrollEdgesUnderBars()
         } else {
             safeAreaInset(edge: .top, spacing: spacing) { room }
         }
@@ -137,10 +137,11 @@ extension View {
 }
 
 extension View {
-    /// Fades a scroll view's content where it passes under a floating bar on macOS 26, firmly enough that a header's text stays legible over rows of text.
+    /// Leaves the top edge of the scroll views under a page header to the header's own ground: the system's edge effect draws a
+    /// line under the header and is not restored reliably when a page is shown again, which let content run through the title.
     @ViewBuilder func scrollEdgesUnderBars() -> some View {
         if #available(macOS 26, *) {
-            scrollEdgeEffectStyle(.hard, for: .all)
+            scrollEdgeEffectHidden(true, for: .top)
         } else {
             self
         }

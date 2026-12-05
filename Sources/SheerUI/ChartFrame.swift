@@ -15,10 +15,17 @@ extension EnvironmentValues {
     /// Every form that draws series reads these hidden indices in the original input order, independent of palette slots.
     @Entry public var chartHiddenSeries: Set<Int> = []
     @Entry var chartLegendSelection: Binding<Set<Int>>?
+    @Entry var chartHighlightedSlot: Binding<Int?>?
     @Entry var chartPlotHeight: CGFloat?
 }
 
 extension View {
+    /// Shares the palette slot under the pointer between the part charts in this view and anything else that lists the same parts,
+    /// so hovering either one marks the other.
+    public func chartHighlightedSlot(_ slot: Binding<Int?>) -> some View {
+        environment(\.chartHighlightedSlot, slot)
+    }
+
     /// Shares hidden series between a legend and the chart forms in this view.
     public func chartLegendSelection(_ hidden: Binding<Set<Int>>) -> some View {
         modifier(ChartLegendSelection(hidden: hidden))
@@ -49,7 +56,7 @@ public struct ChartReading: View {
 
     public var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Metrics.space4) {
-            value.textRole(.figure).foregroundStyle(theme.palette.ink)
+            value.textRole(.figure).foregroundStyle(theme.palette.ink).contentTransition(.numericText())
             if let denominator {
                 HStack(alignment: .firstTextBaseline, spacing: Metrics.space4) {
                     Text(verbatim: "/")
@@ -351,6 +358,8 @@ public struct ChartLegend: View {
 
     public init(items: [Item]) { self.items = items }
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     public var body: some View {
         let hidden = selection ?? $local
         ChartHoverReader { hover in
@@ -378,6 +387,7 @@ public struct ChartLegend: View {
                         items: anchors.items.map { geometry[$0].width }, overflow: anchors.overflow.map { geometry[$0].width },
                         limit: total, available: geometry.size.width, spacing: theme.density.length(Metrics.space12))
                     row(count: count, total: total, values: values, hidden: hidden)
+                        .animation(theme.motion.fast(reduceMotion: reduceMotion), value: date)
                 }
             }
             .transformPreference(LegendMeasurements.self) { $0 = .defaultValue }
@@ -401,7 +411,7 @@ public struct ChartLegend: View {
         HStack(spacing: theme.density.length(Metrics.space4)) {
             dot(items[index], hidden: hidden)
             items[index].name
-            value.monospacedDigit().foregroundStyle(theme.palette.secondaryInk)
+            value.monospacedDigit().foregroundStyle(theme.palette.secondaryInk).contentTransition(.numericText())
         }
     }
 

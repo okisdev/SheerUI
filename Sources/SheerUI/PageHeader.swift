@@ -76,7 +76,22 @@ public struct PageHeader<Trailing: View>: View {
         .padding(.leading, inWindow ? Metrics.windowHeaderInset : length(Metrics.pageInset))
         .padding(.trailing, length(Metrics.pageInset))
         .padding(.top, length(Metrics.pageTop))
+        .background(alignment: .top) { if !inWindow { ground } }
         .background { WindowDragArea() }
+    }
+
+    /// The sheet behind the header, fading out across the room under it, so content scrolling up passes under the header instead
+    /// of through its title on every visit to the page, while content at rest starts below the fade and stays clear.
+    private var ground: some View {
+        let length = theme.density.length
+        return VStack(spacing: 0) {
+            theme.palette.sheet.frame(height: theme.density.pageHeaderExtent)
+            LinearGradient(colors: [theme.palette.sheet, theme.palette.sheet.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: length(Metrics.barPadding))
+        }
+        .frame(height: theme.density.pageHeaderExtent, alignment: .top)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder private var location: some View {

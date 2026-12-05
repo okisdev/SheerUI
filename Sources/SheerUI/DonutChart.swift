@@ -7,22 +7,25 @@ public struct DonutChart: View {
     private let total: Double?
     private let format: (Double) -> String
     private let center: Text?
+    private let ledger: Bool
     private let layout = ChartLayoutCache<Set<Int>, DonutData>()
 
-    public init(parts: [CapacityPart], total: Double? = nil, format: @escaping (Double) -> String, center: Text? = nil) {
+    /// - Parameter ledger: Lists every part with its value beside or under the ring; off where the page already lists them.
+    public init(parts: [CapacityPart], total: Double? = nil, format: @escaping (Double) -> String, center: Text? = nil, ledger: Bool = true) {
         self.parts = parts
         self.total = total
         self.format = format
         self.center = center
+        self.ledger = ledger
     }
 
-    public init(parts: [CapacityPart], total: Double? = nil, format: @escaping (Double) -> String, center: LocalizedStringKey) {
-        self.init(parts: parts, total: total, format: format, center: Text(center))
+    public init(parts: [CapacityPart], total: Double? = nil, format: @escaping (Double) -> String, center: LocalizedStringKey, ledger: Bool = true) {
+        self.init(parts: parts, total: total, format: format, center: Text(center), ledger: ledger)
     }
 
     public var body: some View {
         let data = layout.value(for: hidden) { DonutData(parts: parts, total: total, hidden: hidden) }
-        DonutPlot(data: data, parts: parts, format: format, center: center)
+        DonutPlot(data: data, parts: parts, format: format, center: center, ledger: ledger)
             .chartAccessibility(summary: data.summary(parts: parts, hidden: hidden, format: format, center: center)) { strings in
                 ChartAccessibilityData(parts: parts.visibleChartSeries(hiding: hidden), strings: strings, format: format, unused: data.unusedValue)
             }
@@ -35,16 +38,35 @@ struct DonutPlot: View {
     let parts: [CapacityPart]
     let format: (Double) -> String
     let center: Text?
+    var ledger = true
     @Environment(\.layoutDirection) private var direction
     @Environment(\.theme) private var theme
+    @Environment(\.chartHighlightedSlot) private var sharedSlot
     @State private var highlighted: Int?
 
+    /// The row under the pointer, here or in whatever shares the highlighted slot.
+    private func selection(in data: DonutData) -> CapacitySegment? {
+        if let sharedSlot { return sharedSlot.wrappedValue.flatMap { slot in data.rows.first { $0.slot == slot } } }
+        return highlighted.flatMap { id in data.rows.first { $0.id == id } }
+    }
+
+    private func highlight(_ id: Int?, in data: DonutData) {
+        highlighted = id
+        sharedSlot?.wrappedValue = id.flatMap { id in data.rows.first { $0.id == id }?.slot }
+    }
+
     var body: some View {
-        let selected = highlighted.flatMap { id in data.rows.first { $0.id == id } }
-        PartChartLayout(sideBySideAt: 420, horizontalGap: Metrics.space16, verticalGap: Metrics.space8) {
-            ring(data, selected: selected).chartRowBounds(0)
-            CapacityLedger(segments: data.rows, parts: parts, format: format, spacing: 0, rowHeight: Metrics.space24, highlighted: selected?.id)
-                .chartRowBounds(1)
+        let selected = selection(in: data)
+        Group {
+            if ledger {
+                PartChartLayout(sideBySideAt: 420, horizontalGap: Metrics.space16, verticalGap: Metrics.space8) {
+                    ring(data, selected: selected).chartRowBounds(0)
+                    CapacityLedger(segments: data.rows, parts: parts, format: format, spacing: 0, rowHeight: Metrics.space24, highlighted: selected?.id)
+                        .chartRowBounds(1)
+                }
+            } else {
+                ring(data, selected: selected).aspectRatio(1, contentMode: .fit).chartRowBounds(0).frame(maxWidth: .infinity)
+            }
         }
         .overlayPreferenceValue(ChartRowBounds.self) { anchors in
             GeometryReader { geometry in
@@ -56,7 +78,7 @@ struct DonutPlot: View {
                 Color.clear
                     .modifier(
                         ChartPointerTracking { point in
-                            highlighted = point.flatMap { data.part(at: $0, plot: frames[0] ?? .zero, ledger: frames[1] ?? .zero) }
+                            highlight(point.flatMap { data.part(at: $0, plot: frames[0] ?? .zero, ledger: frames[1] ?? .zero) }, in: data)
                         }
                     )
                     .accessibilityHidden(true)

@@ -64,8 +64,10 @@ public enum Metrics {
     public static let sheetInset: CGFloat = 8
     public static let sheetRadius: CGFloat = 14
     public static let pageInset: CGFloat = 28
-    /// A header's top padding, set so the controls at its trailing corner sit as far from the top edge as from the side.
-    public static let pageTop: CGFloat = pageInset - (headerHeight - control) / 2
+    /// A header's top padding, set so the title's letters start as far from the top edge as the page's content does from the side.
+    public static let pageTop: CGFloat = pageInset - (headerHeight - titleCapHeight) / 2
+    /// The height of a page title's capitals, which the eye takes for the top of the title.
+    static let titleCapHeight: CGFloat = 16
     public static let headerHeight: CGFloat = 32
     public static let barInset: CGFloat = 16
     static let barPadding: CGFloat = barInset - (headerHeight - control) / 2
