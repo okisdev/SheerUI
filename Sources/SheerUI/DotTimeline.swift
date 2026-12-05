@@ -57,11 +57,15 @@ public struct DotTimeline<ID: Hashable>: View {
     }
 
     @MainActor private final class PreparedLane {
+        let index: Int
         let lane: Lane
         var badgeSizes: [ID: CGSize] = [:]
         private let layout = ChartLayoutCache<CGFloat, [Mark]>()
 
-        init(lane: Lane) { self.lane = lane }
+        init(index: Int, lane: Lane) {
+            self.index = index
+            self.lane = lane
+        }
 
         func marks(on scale: RowTimeScale) -> [Mark] {
             layout.value(for: scale.width) { swarm(lane.items, on: scale) }
@@ -76,10 +80,10 @@ public struct DotTimeline<ID: Hashable>: View {
     nonisolated private static var diameter: CGFloat { 7 }
 
     public init(lanes: [Lane], domain: ClosedRange<Date>, onSelect: @escaping (ID) -> Void) {
-        self.lanes = lanes.map { lane in
+        self.lanes = lanes.enumerated().map { index, lane in
             var visible = lane
             visible.items = lane.items.filter { domain.contains($0.date) }.sorted { $0.date < $1.date }
-            return PreparedLane(lane: visible)
+            return PreparedLane(index: index, lane: visible)
         }
         self.domain = domain
         self.onSelect = onSelect
@@ -112,7 +116,8 @@ public struct DotTimeline<ID: Hashable>: View {
     }
 
     public var body: some View {
-        TimeChartRows(rows: lanes.visibleChartSeries(hiding: hidden), name: \.lane.name, value: \.lane.value, domain: domain) { lane, scale, point in
+        let visible = lanes.visibleChartSeries(hiding: hidden)
+        TimeChartRows(rows: visible, name: \.lane.name, value: \.lane.value, domain: domain) { lane, scale, point in
             guard let mark = Self.hit(at: point, marks: lane.marks(on: scale), badgeSizes: lane.badgeSizes) else { return nil }
             return mark.overflow.isEmpty ? mark.item.name : Text("\(mark.overflow.count + 1) events", bundle: .module)
         } marks: { lane, scale, _ in
@@ -123,6 +128,31 @@ public struct DotTimeline<ID: Hashable>: View {
                 }
             }
             .transaction { $0.animation = nil }
+        }
+        .chartAccessibility(summary: Text("\(visible.reduce(0) { $0 + $1.lane.items.count }) events", bundle: .module), selection: selection(in: visible)) {
+            strings in
+            ChartAccessibilityData(
+                xAxis: .date,
+                series: visible.map { lane in
+                    .init(
+                        name: strings.resolve(lane.lane.name),
+                        points: lane.lane.items.map { .init(x: $0.date.timeIntervalSinceReferenceDate, label: strings.resolve($0.name)) })
+                })
+        }
+    }
+
+    private struct FocusID: Hashable {
+        let lane: Int
+        let item: ID
+    }
+
+    private func selection(in lanes: [PreparedLane]) -> ChartMarkSelection {
+        let items = lanes.flatMap { lane in lane.lane.items.map { (lane: lane, item: $0) } }
+        return ChartMarkSelection(count: items.count, ids: items.map { FocusID(lane: $0.lane.index, item: $0.item.id) }) { index in
+            let (lane, item) = items[index]
+            return chartSummary([lane.lane.name, item.name, Text(item.date, format: .dateTime.year().month().day().hour().minute().second())])
+        } activate: {
+            onSelect(items[$0].item.id)
         }
     }
 
@@ -136,8 +166,6 @@ public struct DotTimeline<ID: Hashable>: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(mark.item.name)
-            .accessibilityValue(Text(mark.item.date, format: .dateTime))
         } else {
             PopUpMenu {
                 MenuItem(mark.item.name) { onSelect(mark.id) }
@@ -150,8 +178,6 @@ public struct DotTimeline<ID: Hashable>: View {
                     .monospacedDigit()
                     .foregroundStyle(theme.palette.ink)
                     .fixedSize()
-                    .accessibilityLabel(Text("\(mark.overflow.count + 1) events", bundle: .module))
-                    .accessibilityValue(Text(mark.item.date, format: .dateTime))
             }
             .onGeometryChange(for: CGSize.self, of: \.size) { lane.badgeSizes[mark.id] = $0 }
         }

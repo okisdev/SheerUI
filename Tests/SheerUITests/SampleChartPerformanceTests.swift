@@ -7,13 +7,13 @@ import Testing
 
 @MainActor
 struct SampleChartPerformanceTests {
-    @Test func descriptorUsesPlainNamesAndLocalizesFallbacksInOriginalSeriesOrder() {
+    @Test func descriptorUsesCallerNamesAndLocalizesResourcesInOriginalSeriesOrder() {
         let date = Date(timeIntervalSinceReferenceDate: 0)
         let points = [(date: date, value: 1.0)]
         let gapped = [(date: date, value: Double?(2))]
         let plain = String("Measured")
-        let resource = LocalizedStringResource("Reading \(2)")
-        let key: LocalizedStringKey = "Label"
+        let resource = LocalizedStringResource("No data", bundle: .module)
+        let key: LocalizedStringKey = "Label \(Text(1.5, format: .number))"
         var changed = ChartSeries(name: plain, slot: 0, points: gapped)
         changed.name = Text(verbatim: "Replacement")
         let chart = SampleChart(
@@ -22,14 +22,17 @@ struct SampleChartPerformanceTests {
                 ChartSeries(name: Text("Styled").bold(), slot: 2, points: points), changed, ChartSeries(name: key, slot: 4, points: points)
             ], references: [.init(value: 2, name: Text("Target").italic())]
         ) { $0.formatted() }
-        var environment = EnvironmentValues()
+        var environment = ChartAccessibilityEnvironment(locale: .current, calendar: .current, timeZone: .current, layoutDirection: .leftToRight)
         environment.locale = Locale(identifier: "en_US")
         let descriptor = SampleChartAccessibility(readings: chart.presentation.readings(hidden: []), environment: environment).makeChartDescriptor()
-        #expect(descriptor.series.map(\.name) == [plain, String(localized: resource), "Series 3", "Series 4", "Series 5", "Series 6"])
+        #expect(descriptor.series.map(\.name) == [plain, "No data", "Styled", "Replacement", "Label 1.5", "Target"])
         environment.locale = Locale(identifier: "fr")
-        SampleChartAccessibility(readings: chart.presentation.readings(hidden: [0, 1]), environment: environment).updateChartDescriptor(descriptor)
+        environment.title = Text("Chart", bundle: .module)
+        SampleChartAccessibility(readings: chart.presentation.readings(hidden: [0]), environment: environment).updateChartDescriptor(descriptor)
         #expect(descriptor.title == "Graphique")
-        #expect(descriptor.series.map(\.name) == ["Série 3", "Série 4", "Série 5", "Série 6"])
+        #expect(descriptor.series.map(\.name) == ["Aucune donnée", "Styled", "Replacement", "Label 1,5", "Target"])
+        SampleChartAccessibility(readings: chart.presentation.readings(hidden: [0, 1]), environment: environment).updateChartDescriptor(descriptor)
+        #expect(descriptor.series.map(\.name) == ["Styled", "Replacement", "Label 1,5", "Target"])
     }
 
     @Test func chartBodyLimitsFormatterCalls() throws {
@@ -56,7 +59,7 @@ struct SampleChartPerformanceTests {
         #expect(formatted.count <= 2 * series.count)
 
         let renderCallCount = formatted.count
-        var environment = EnvironmentValues()
+        var environment = ChartAccessibilityEnvironment(locale: .current, calendar: .current, timeZone: .current, layoutDirection: .leftToRight)
         environment.locale = Locale(identifier: "en_US")
         environment.timeZone = .gmt
         let accessibility = SampleChartAccessibility(readings: chart.presentation.readings(hidden: []), environment: environment)
@@ -71,7 +74,7 @@ struct SampleChartPerformanceTests {
         #expect(xAxis.valueDescriptionProvider(499) == dates[499].formatted(style))
         #expect(descriptor.series.count == series.count)
         for (index, item) in descriptor.series.enumerated() {
-            #expect(item.name == "Series \(index + 1)")
+            #expect(item.name == "Series \(index)")
             #expect(item.dataPoints.map { $0.xValue.__number } == dates.map(\.timeIntervalSinceReferenceDate))
             #expect(item.dataPoints.compactMap { $0.yValue?.__number } == series[index].points.map(\.value))
         }

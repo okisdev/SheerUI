@@ -2,6 +2,7 @@ import SwiftUI
 
 public struct Sparkbar: View {
     private let buckets: [SparkbarBucket]
+    private let stacked: Bool
     private let peak: Double
     private let domain: ClosedRange<Date>?
     private let height: CGFloat?
@@ -10,6 +11,8 @@ public struct Sparkbar: View {
     @Environment(\.layoutDirection) private var direction
     @Environment(\.pixelLength) private var pixel
     @Environment(\.locale) private var locale
+    @Environment(\.calendar) private var calendar
+    @Environment(\.timeZone) private var timeZone
     @Environment(\.chartPlotHeight) private var plotHeight
 
     /// Each inner array holds one bucket's counts in palette slot order. Any unassigned count uses the neutral color.
@@ -22,7 +25,8 @@ public struct Sparkbar: View {
         buckets = counts.enumerated().map { index, count in
             SparkbarBucket(count: count, slots: slots.map { index < $0.count ? $0[index] : [] })
         }
-        peak = Double(max(1, counts.max() ?? 0))
+        stacked = slots != nil
+        peak = Double(max(0, counts.max() ?? 0))
         self.domain = domain
         self.height = height
         self.onSelect = onSelect
@@ -44,11 +48,46 @@ public struct Sparkbar: View {
                 .overlay { tracking(gap: 2) }
             }
         }
+        .chartAccessibility(summary: summary, selection: onSelect.map { ChartMarkSelection(count: buckets.count, value: details, activate: $0) }) { strings in
+            accessibilityData(strings)
+        }
         .transaction { $0.animation = nil }
     }
 
+    private func accessibilityData(_ strings: ChartDescriptorStrings) -> ChartAccessibilityData {
+        let scale = domain.map { RowTimeScale(domain: $0, width: CGFloat(buckets.count)) }
+        let positions = buckets.indices.map { scale?.date(at: CGFloat($0)).timeIntervalSinceReferenceDate ?? Double($0 + 1) }
+        func series(_ name: String, counts: [Int]) -> ChartAccessibilityData.Series {
+            .init(name: name, points: zip(positions, counts).map { .init(x: $0, y: Double($1)) })
+        }
+        var data = [series(strings.localized("Total"), counts: buckets.map(\.count))]
+        if stacked {
+            let zeroes = Array(repeating: 0, count: buckets.count)
+            var slots = Array(repeating: zeroes, count: buckets.map(\.slotCount).max() ?? 0)
+            var other = zeroes
+            for (index, bucket) in buckets.enumerated() {
+                for segment in bucket.segments {
+                    if let slot = segment.slot {
+                        slots[slot][index] = segment.count
+                    } else {
+                        other[index] = segment.count
+                    }
+                }
+            }
+            data += slots.enumerated().map { series(strings.seriesName($0.offset), counts: $0.element) }
+            if other.contains(where: { $0 > 0 }) { data.append(series(strings.localized("Other"), counts: other)) }
+        }
+        return ChartAccessibilityData(xAxis: domain == nil ? .order : .date, series: data)
+    }
+
+    private var summary: Text {
+        guard let last = buckets.last else { return Text("No data", bundle: .module) }
+        return Text("Latest \(Text(last.count, format: .number)), peak \(Text(peak, format: .number))", bundle: .module)
+    }
+
     private func chart(_ domain: ClosedRange<Date>) -> some View {
-        let ticks = ChartAxes.valueTicks(in: 0...peak).filter { $0.rounded() == $0 }.suffix(2)
+        let scale = max(1, peak)
+        let ticks = ChartAxes.valueTicks(in: 0...scale).filter { $0.rounded() == $0 }.suffix(2)
         return Grid(horizontalSpacing: 4, verticalSpacing: 0) {
             GridRow {
                 GeometryReader { geometry in
@@ -59,7 +98,7 @@ public struct Sparkbar: View {
                         ForEach(ticks, id: \.self) { tick in
                             Rectangle().fill(theme.palette.ink.opacity(0.12))
                                 .frame(height: pixel)
-                                .offset(y: max(0, min(size.height - pixel, size.height * (1 - tick / peak))))
+                                .offset(y: max(0, min(size.height - pixel, size.height * (1 - tick / scale))))
                         }
                         HStack(spacing: 0) {
                             ForEach(buckets.indices, id: \.self) { index in
@@ -87,7 +126,7 @@ public struct Sparkbar: View {
                                 .fixedSize()
                                 .frame(width: geometry.size.width, alignment: .trailing)
                                 .visualEffect { label, proxy in
-                                    let y = height * (1 - tick / peak)
+                                    let y = height * (1 - tick / scale)
                                     return label.offset(y: max(0, min(y - proxy.size.height / 2, height - proxy.size.height)))
                                 }
                         }
@@ -110,7 +149,7 @@ public struct Sparkbar: View {
 
     private func bar(_ index: Int, height: CGFloat) -> some View {
         let bucket = buckets[index]
-        let barHeight = max(1, height * (Double(bucket.count) / peak))
+        let barHeight = max(1, height * (Double(bucket.count) / max(1, peak)))
         return VStack(spacing: 0) {
             if bucket.count == 0 {
                 Rectangle().fill(ChartPalette.other).frame(height: 1)
@@ -124,17 +163,6 @@ public struct Sparkbar: View {
         }
         .clipShape(.rect(topLeadingRadius: 1, topTrailingRadius: 1))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .accessibilityRepresentation {
-            if let onSelect {
-                Button {
-                    onSelect(index)
-                } label: {
-                    details(index)
-                }
-            } else {
-                details(index)
-            }
-        }
     }
 
     private func tracking(gap: CGFloat) -> some View {
@@ -166,12 +194,15 @@ public struct Sparkbar: View {
     }
 
     private func details(_ index: Int) -> Text {
-        ChartAccessibilityText.deferred { [buckets, domain, locale] in
-            Self.description(of: buckets[index], at: index, of: buckets.count, in: domain, locale: locale)
-        }
+        Text(
+            verbatim: Self.description(
+                of: buckets[index], at: index, of: buckets.count, in: domain, locale: locale, calendar: calendar, timeZone: timeZone, stacked: stacked))
     }
 
-    static func description(of bucket: SparkbarBucket, at index: Int, of count: Int, in domain: ClosedRange<Date>?, locale: Locale) -> String {
+    static func description(
+        of bucket: SparkbarBucket, at index: Int, of count: Int, in domain: ClosedRange<Date>?, locale: Locale, calendar: Calendar, timeZone: TimeZone,
+        stacked: Bool
+    ) -> String {
         func localized(_ resource: LocalizedStringResource) -> String {
             var resource = resource
             resource.locale = locale
@@ -183,13 +214,17 @@ public struct Sparkbar: View {
             let start = scale.date(at: CGFloat(index))
             let end = scale.date(at: CGFloat(index + 1))
             if end.timeIntervalSince(start) < 1 {
-                let stamp = Date.FormatStyle.dateTime.month().day().hour().minute().second().secondFraction(.fractional(9)).locale(locale)
+                let stamp = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: timeZone).month().day().hour().minute().second().secondFraction(
+                    .fractional(9))
                 lines.append([start, end].formatted(.list(memberStyle: stamp, type: .and).locale(locale)))
             } else {
-                lines.append((start..<end).formatted(.interval.year().month().day().hour().minute().second().locale(locale)))
+                lines.append(
+                    (start..<end).formatted(
+                        Date.IntervalFormatStyle(locale: locale, calendar: calendar, timeZone: timeZone).year().month().day().hour().minute().second()))
             }
         }
         lines.append(localized(LocalizedStringResource("Bucket \(index + 1): \(bucket.count)", bundle: .module)))
+        guard stacked else { return lines.joined(separator: "\n") }
         var segments = bucket.segments[...]
         for slot in 0..<bucket.slotCount {
             let value = segments.first?.slot == slot ? segments.removeFirst().count : 0

@@ -135,9 +135,11 @@ public struct MenuBarLevel: View {
         .foregroundStyle(theme.palette.ink)
         .transaction { $0.animation = nil }
         .fixedSize()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(caption))
-        .accessibilityValue(Text(clampedFraction(parts.reduce(0, +)), format: .percent))
+        .chartAccessibility(title: Text(caption), summary: Text(clampedFraction(parts.reduce(0, +)), format: .percent)) { strings in
+            ChartAccessibilityData(
+                yFormat: strings.percent.format,
+                series: [.init(points: parts.enumerated().map { .init(x: Double($0.offset + 1), y: clampedFraction($0.element)) })])
+        }
     }
 }
 

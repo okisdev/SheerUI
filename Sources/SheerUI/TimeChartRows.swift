@@ -6,6 +6,23 @@ func chartDurationText(_ seconds: TimeInterval) -> Text? {
         Duration.seconds(seconds), format: .units(allowed: [.days, .hours, .minutes, .seconds, .milliseconds], width: .abbreviated, maximumUnitCount: 2))
 }
 
+func chartSpanDetails(_ range: Range<Date>, locale: Locale, calendar: Calendar, timeZone: TimeZone) -> (interval: String, duration: String) {
+    let seconds = range.upperBound.timeIntervalSince(range.lowerBound)
+    if seconds < 1 {
+        let stamp = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: timeZone).year().month().day().hour().minute().second().secondFraction(
+            .fractional(3))
+        let endpoints = [range.lowerBound, range.upperBound].formatted(.list(memberStyle: stamp, type: .and).locale(locale))
+        return (
+            endpoints, Duration.seconds(seconds).formatted(.units(allowed: [.milliseconds, .microseconds, .nanoseconds], maximumUnitCount: 1).locale(locale))
+        )
+    }
+    let style = Date.IntervalFormatStyle(locale: locale, calendar: calendar, timeZone: timeZone).year().month().day().hour().minute().second()
+    var calendar = calendar
+    calendar.timeZone = timeZone
+    let duration = Date.ComponentsFormatStyle(style: .abbreviated, locale: locale, calendar: calendar, fields: [.day, .hour, .minute, .second])
+    return (range.formatted(style), range.formatted(duration))
+}
+
 struct RowTimeScale {
     let domain: ClosedRange<Date>
     let width: CGFloat
@@ -42,7 +59,7 @@ struct TimeChartRows<Row, Marks: View>: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(rows.indices, id: \.self) { index in
                         let title = rows[index][keyPath: name]
-                        title.lineLimit(1).accessibilityLabel(title).help(title).frame(height: height)
+                        title.lineLimit(1).help(title).frame(height: height)
                     }
                 }
 

@@ -21,6 +21,9 @@ public struct Waffle: View {
             WaffleDots(data: data, name: { $0.name(in: parts) }, value: { $0.formattedValue(format) })
             CapacityLedger(segments: data.segments, parts: parts, format: format, spacing: spacing)
         }
+        .chartAccessibility(summary: chartSummary(parts.readings(segments: data.segments, hiding: hiddenSeries, format: format))) { strings in
+            ChartAccessibilityData(parts: parts.visibleChartSeries(hiding: hiddenSeries), strings: strings, format: format)
+        }
         .transaction { $0.animation = nil }
     }
 }
@@ -53,7 +56,6 @@ struct CapacityLedger: View {
                 }
                 .frame(height: rowHeight)
                 .opacity(highlighted == nil || highlighted == segment.id ? 1 : 0.35)
-                .accessibilityElement(children: .combine)
             }
         }
         .textRole(.rowMeta)
@@ -175,10 +177,6 @@ private struct WaffleDots: View {
                 context.fill(dot, with: .style(part.map { data.segments[$0].style } ?? empty))
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isImage)
-        .accessibilityLabel(data.segments.isEmpty ? Text("No data", bundle: .module) : Text("Chart", bundle: .module))
-        .accessibilityValue(summary)
         .modifier(
             ChartPlotHover { point, _, size in
                 let pitch = size.height / 10
@@ -196,12 +194,6 @@ private struct WaffleDots: View {
         .compositingGroup()
     }
 
-    private var summary: Text {
-        data.segments.reduce(nil as Text?) { previous, segment in
-            let part = Text("\(name(segment)): \(value(segment))", bundle: .module)
-            return previous.map { Text("\($0)\n\(part)", bundle: .module) } ?? part
-        } ?? Text(verbatim: "")
-    }
 }
 
 private struct WaffleHighlight: View {

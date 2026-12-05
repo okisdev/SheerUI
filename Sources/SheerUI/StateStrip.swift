@@ -4,12 +4,14 @@ public struct StateStrip: View {
     public enum State: Sendable {
         case running, starting, failed, stopped
 
-        fileprivate var label: Text {
+        fileprivate var label: Text { Text(resource) }
+
+        fileprivate var resource: LocalizedStringResource {
             switch self {
-            case .running: Text("Running", bundle: .module)
-            case .starting: Text("Starting", bundle: .module)
-            case .failed: Text("Failed", bundle: .module)
-            case .stopped: Text("Stopped", bundle: .module)
+            case .running: LocalizedStringResource("Running", bundle: .module)
+            case .starting: LocalizedStringResource("Starting", bundle: .module)
+            case .failed: LocalizedStringResource("Failed", bundle: .module)
+            case .stopped: LocalizedStringResource("Stopped", bundle: .module)
             }
         }
     }
@@ -99,13 +101,6 @@ public struct StateStrip: View {
 
         var label: Text { state?.label ?? Text("Not recorded", bundle: .module) }
 
-        var accessibilityInterval: Text { Text(interval, format: .interval.year().month().day().hour().minute().second()) }
-
-        var summary: Text {
-            let duration = Text(interval, format: .components(style: .abbreviated, fields: [.day, .hour, .minute, .second]))
-            return Text("\(label)\n\(accessibilityInterval) (\(duration))", bundle: .module)
-        }
-
         func tooltip(timeZone: TimeZone) -> Text {
             let seconds = interval.upperBound.timeIntervalSince(interval.lowerBound)
             guard let duration = chartDurationText(seconds) else { return label }
@@ -172,8 +167,11 @@ public struct StateStrip: View {
 
     public var body: some View {
         let visible = rows.indices.filter { !hidden.contains($0) }
-        if !visible.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
+        let totals = visible.reduce(into: [State?: TimeInterval]()) { $0.merge(rows[$1].totals, uniquingKeysWith: +) }
+        let order: [State?] = [.running, .starting, .failed, .stopped, nil]
+        let states = order.filter { totals[$0] != nil }
+        VStack(alignment: .leading, spacing: 0) {
+            if !visible.isEmpty {
                 TimeRowColumns {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(visible, id: \.self) { index in
@@ -193,19 +191,44 @@ public struct StateStrip: View {
                         RowTimeAxis(domain: domain)
                     }
                 }
-                legend(for: visible)
+                legend(states: states, totals: totals)
             }
-            .textRole(.rowMeta)
-            .foregroundStyle(theme.palette.secondaryInk)
-            .transaction { $0.animation = nil }
+        }
+        .textRole(.rowMeta)
+        .foregroundStyle(theme.palette.secondaryInk)
+        .transaction { $0.animation = nil }
+        .chartAccessibility(
+            summary: chartSummary(
+                states.compactMap { state in
+                    guard let duration = chartDurationText(totals[state, default: 0]) else { return nil }
+                    let name = state?.label ?? Text("Not recorded", bundle: .module)
+                    return Text("\(name): \(duration)", bundle: .module)
+                })
+        ) { strings in
+            ChartAccessibilityData(
+                xAxis: .date, yFormat: strings.duration,
+                series: visible.map { index in
+                    let row = rows[index]
+                    let runs = row.runs.map { run in
+                        var resource = run.state?.resource ?? LocalizedStringResource("Not recorded", bundle: .module)
+                        resource.locale = strings.environment.locale
+                        let name = String(localized: resource)
+                        let details = chartSpanDetails(
+                            run.interval, locale: resource.locale, calendar: strings.environment.calendar, timeZone: strings.environment.timeZone)
+                        return ChartAccessibilityData.Point(
+                            x: run.interval.lowerBound.timeIntervalSinceReferenceDate,
+                            y: run.interval.upperBound.timeIntervalSince(run.interval.lowerBound),
+                            label: strings.localized("\(name)\n\(details.interval) (\(details.duration))"))
+                    }
+                    let marks = row.marks.map { ChartAccessibilityData.Point(x: $0.date.timeIntervalSinceReferenceDate, label: strings.resolve($0.name)) }
+                    return .init(name: strings.resolve(row.name), points: (runs + marks).sorted { $0.x < $1.x })
+                })
         }
     }
 
-    private func legend(for visible: [Int]) -> some View {
-        let totals = visible.reduce(into: [State?: TimeInterval]()) { $0.merge(rows[$1].totals, uniquingKeysWith: +) }
-        let order: [State?] = [.running, .starting, .failed, .stopped, nil]
+    private func legend(states: [State?], totals: [State?: TimeInterval]) -> some View {
         return SummaryLayout(spacing: 8) {
-            ForEach(order.filter { totals[$0] != nil }, id: \.self) { state in
+            ForEach(states, id: \.self) { state in
                 HStack(spacing: 4) {
                     fill(for: state)
                         .frame(width: 12, height: 8)
@@ -214,7 +237,6 @@ public struct StateStrip: View {
                     state?.label ?? Text("Not recorded", bundle: .module)
                     chartDurationText(totals[state, default: 0]).monospacedDigit()
                 }
-                .accessibilityElement(children: .combine)
             }
         }
         .padding(.top, 4)
@@ -248,10 +270,6 @@ public struct StateStrip: View {
                     fill(for: run.state)
                         .frame(width: width, height: 14)
                         .clipShape(.rect(cornerRadius: 4))
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(Text("\(row.name)\n\(run.label)", bundle: .module))
-                        .accessibilityValue(run.accessibilityInterval)
-                        .accessibilityHint(run.summary)
                         .position(x: left + width / 2, y: midY)
                         .zIndex(end - start < pixel ? 1 : 0)
                 }
@@ -262,9 +280,6 @@ public struct StateStrip: View {
                         .overlay(alignment: .top) { Rectangle().frame(width: 6, height: 2) }
                         .foregroundStyle(theme.palette.ink)
                         .opacity(0.6)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(Text("\(row.name)\n\(mark.label)", bundle: .module))
-                        .accessibilityValue(Text(mark.date, format: .dateTime))
                         .position(x: scale.x(mark.date), y: midY)
                         .zIndex(2)
                 }

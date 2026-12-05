@@ -45,17 +45,20 @@ public struct HorizonRows: View {
     private let rows: [PreparedRow]
     private let bands: Int
     private let format: (Double) -> Text
+    private let valueDescription: ((Double) -> String)?
     private let formatScale: (Double) -> Text
 
     public init(rows: [Row], domain: ClosedRange<Date>, bands: Int = 3) {
-        self.init(rows: rows, domain: domain, bands: bands, formattedText: nil)
+        self.init(rows: rows, domain: domain, bands: bands, valueDescription: nil)
     }
 
     public init(rows: [Row], domain: ClosedRange<Date>, bands: Int = 3, format: @escaping (Double) -> String) {
-        self.init(rows: rows, domain: domain, bands: bands, formattedText: { Text(verbatim: format($0)) })
+        self.init(rows: rows, domain: domain, bands: bands, valueDescription: format)
     }
 
-    private init(rows: [Row], domain: ClosedRange<Date>, bands: Int, formattedText: ((Double) -> Text)?) {
+    private init(rows: [Row], domain: ClosedRange<Date>, bands: Int, valueDescription: ((Double) -> String)?) {
+        self.valueDescription = valueDescription
+        let formattedText: ((Double) -> Text)? = valueDescription.map { describe in { Text(verbatim: describe($0)) } }
         let format = formattedText ?? { Text($0, format: .number) }
         self.domain = domain
         self.rows = rows.map { PreparedRow($0, domain: domain, format: format) }
@@ -70,25 +73,21 @@ public struct HorizonRows: View {
         let caption = Text("Each band is 1/\(scale.bands) of \(formatScale(scale.peak))", bundle: .module)
         TimeChartRows(rows: visible, name: \.row.name, value: \.row.value, domain: domain, height: 24, scaleCaption: caption) { prepared, time, point in
             HorizonSamples.value(at: time.date(at: point.x), in: prepared.row.points).map(format)
-        } marks: { prepared, time, hover in
+        } marks: { prepared, time, _ in
             let row = prepared.row
             HorizonBand(slot: row.slot, runs: prepared.runs, time: time, scale: scale)
-                .accessibilityLabel(row.name)
-                .accessibilityValue(prepared.summary)
-                .modifier(HorizonSampleHint(hover: hover, points: row.points, format: format))
                 .transaction { $0.animation = nil }
         }
-    }
-}
-
-private struct HorizonSampleHint: ViewModifier {
-    @Binding var hover: ChartHover
-    let points: [HorizonSamples.Point]
-    let format: (Double) -> Text
-
-    func body(content: Content) -> some View {
-        let sample = hover.date.flatMap { HorizonSamples.value(at: $0, in: points) }
-        content.accessibilityHint(sample.map(format) ?? Text(verbatim: ""))
+        .chartAccessibility(summary: chartSummary(visible.map { Text("\($0.row.name)\n\($0.summary)", bundle: .module) } + (visible.isEmpty ? [] : [caption])))
+        { strings in
+            ChartAccessibilityData(
+                xAxis: .date, yFormat: valueDescription,
+                series: visible.map { prepared in
+                    .init(
+                        name: strings.resolve(prepared.row.name), continuous: prepared.runs.count == 1,
+                        points: prepared.row.points.map { .init(x: $0.date.timeIntervalSinceReferenceDate, y: $0.value) })
+                })
+        }
     }
 }
 
@@ -193,7 +192,5 @@ private struct HorizonBand: View {
             }
         }
         .layoutDirectionBehavior(.mirrors)
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isImage)
     }
 }

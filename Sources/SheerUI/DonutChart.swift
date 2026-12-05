@@ -2,10 +2,7 @@ import Charts
 import SwiftUI
 
 public struct DonutChart: View {
-    @Environment(\.layoutDirection) private var direction
     @Environment(\.chartHiddenSeries) private var hidden
-    @Environment(\.theme) private var theme
-    @State private var highlighted: Int?
     private let parts: [CapacityPart]
     private let total: Double?
     private let format: (Double) -> String
@@ -25,6 +22,24 @@ public struct DonutChart: View {
 
     public var body: some View {
         let data = layout.value(for: hidden) { DonutData(parts: parts, total: total, hidden: hidden) }
+        DonutPlot(data: data, parts: parts, format: format, center: center)
+            .chartAccessibility(summary: data.summary(parts: parts, hidden: hidden, format: format, center: center)) { strings in
+                ChartAccessibilityData(parts: parts.visibleChartSeries(hiding: hidden), strings: strings, format: format, unused: data.unusedValue)
+            }
+            .transaction { $0.animation = nil }
+    }
+}
+
+struct DonutPlot: View {
+    let data: DonutData
+    let parts: [CapacityPart]
+    let format: (Double) -> String
+    let center: Text?
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.theme) private var theme
+    @State private var highlighted: Int?
+
+    var body: some View {
         let selected = highlighted.flatMap { id in data.rows.first { $0.id == id } }
         PartChartLayout(sideBySideAt: 420, horizontalGap: Metrics.space16, verticalGap: Metrics.space8) {
             ring(data, selected: selected).chartRowBounds(0)
@@ -57,8 +72,6 @@ public struct DonutChart: View {
                 SectorMark(angle: .value("", sector.fraction), innerRadius: .ratio(DonutData.innerRadius), angularInset: DonutData.sectorInset)
                     .foregroundStyle(sector.style)
                     .opacity(selected == nil || selected?.id == sector.id ? 1 : 0.35)
-                    .accessibilityLabel(sector.name(in: parts))
-                    .accessibilityValue(sector.formattedValue(format))
             }
             if !data.sectors.isEmpty && data.unused > 0 {
                 SectorMark(angle: .value("", data.unused), innerRadius: .ratio(DonutData.innerRadius))
@@ -110,13 +123,28 @@ struct DonutData {
     let rows: [CapacitySegment]
     let sectors: [CapacitySegment]
     let unused: Double
+    let unusedValue: Double?
     private let total: Double
 
     init(parts: [CapacityPart], total: Double?, hidden: Set<Int> = []) {
-        self.total = total.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } ?? parts.reduce(0) { $0 + nonnegativeValue($1.value) }
+        let sum = parts.reduce(0) { $0 + nonnegativeValue($1.value) }
+        self.total = total.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } ?? sum
         rows = CapacitySegment.folded(parts, total: total ?? 0, hiding: hidden, includingZeros: true)
         sectors = rows.filter { $0.fraction > 0 }
         unused = max(0, 1 - sectors.reduce(0) { $0 + $1.fraction })
+        let hiddenTotal = hidden.reduce(0.0) { $0 + (parts.indices.contains($1) ? nonnegativeValue(parts[$1].value) : 0) }
+        let remaining = (self.total > sum ? self.total - sum : 0) + hiddenTotal
+        unusedValue = !sectors.isEmpty && unused > 0 && remaining > 0 ? remaining : nil
+    }
+
+    func summary(parts: [CapacityPart], hidden: Set<Int>, format: @escaping (Double) -> String, center: Text?) -> Text {
+        var lines = [center ?? formattedTotal(format), Text("Total", bundle: .module)]
+        lines += parts.readings(segments: rows, hiding: hidden, format: format)
+        if let unusedValue {
+            let value = unusedValue.isFinite ? format(unusedValue) : "≥" + format(.greatestFiniteMagnitude)
+            lines.append(Text("\(Text("Unused", bundle: .module)): \(value)", bundle: .module))
+        }
+        return chartSummary(lines)
     }
 
     func formattedTotal(_ format: (Double) -> String) -> Text {

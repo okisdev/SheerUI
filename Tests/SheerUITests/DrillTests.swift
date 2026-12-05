@@ -148,17 +148,17 @@ struct DrillTests {
         let host = NSHostingView(rootView: AnyView(page(opened: false)))
         window.contentView = host
         window.orderBack(nil)
-        let clock = ContinuousClock()
+        // Thread CPU time, not wall time, so a starved machine cannot fail a test meant to catch runaway layout work.
+        func cpuTime() -> Duration { .nanoseconds(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) }
         for opened in [true, false, true, false, true, false] {
             host.rootView = AnyView(page(opened: opened))
-            let elapsed = clock.measure {
-                for _ in 0..<20 {
-                    host.layoutSubtreeIfNeeded()
-                    window.displayIfNeeded()
-                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
-                }
+            let start = cpuTime()
+            for _ in 0..<20 {
+                host.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
             }
-            #expect(elapsed < .seconds(3))
+            #expect(cpuTime() - start < .seconds(3))
         }
     }
 

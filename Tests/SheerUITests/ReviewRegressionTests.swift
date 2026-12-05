@@ -19,27 +19,32 @@ struct ReviewRegressionTests {
         defer { window.close() }
         window.contentView = host
         window.orderBack(nil)
-        func visibleRows() -> [Int] {
-            rows.indices.filter { index in
-                accessibilityElement(in: host) {
-                    let value: String? = $0.accessibilityValue?()
-                    return $0.accessibilityRole?() == .staticText && value == "Row [\(index)]"
-                } != nil
-            }
-        }
-        try #require(layoutUntil(host) { visibleRows() == Array(0..<initiallyVisible) })
+        try #require(layoutUntil(host) { singleChart(in: host) != nil })
+        let chart = try #require(singleChart(in: host))
+        let descriptor = try #require((chart as? any AXChart)?.accessibilityChartDescriptor)
+        #expect(descriptor.series.flatMap(\.dataPoints).map { $0.xValue.__category } == rows.indices.map { "Row [\($0)]" })
+        let height = host.fittingSize.height
         let hidden = count - initiallyVisible
-        let title = "Show \(hidden) more"
-        func hasDisclosure() -> Bool { accessibilityElement(in: host) { $0.accessibilityRole?() == .button } != nil }
+        func action(_ title: String) -> NSAccessibilityCustomAction? {
+            singleChart(in: host)?.accessibilityCustomActions?()?.first { $0.name == title }
+        }
+        func spoken(_ count: Int) -> String {
+            count == 0 ? "No data" : (0..<count).map { "Row [\($0)]: \($0)" }.joined(separator: "\n")
+        }
+        #expect(chart.accessibilityLabel?() == spoken(initiallyVisible))
         if hidden > 0 {
-            let button = try #require(accessibilityButton(title, in: host))
-            #expect(button.accessibilityPerformPress?() == true)
-            try #require(layoutUntil(host) { visibleRows() == Array(rows.indices) })
-            let collapse = try #require(accessibilityButton("Collapse", in: host))
-            #expect(collapse.accessibilityPerformPress?() == true)
-            #expect(layoutUntil(host) { visibleRows() == Array(0..<initiallyVisible) && accessibilityButton(title, in: host) != nil })
+            let title = "Show \(hidden) more"
+            let show = try #require(action(title))
+            #expect(show.handler?() == true)
+            try #require(layoutUntil(host) { action("Collapse") != nil })
+            #expect(singleChart(in: host)?.accessibilityLabel?() == spoken(count))
+            #expect(host.fittingSize.height - height >= CGFloat(hidden) * 28)
+            #expect(action("Collapse")?.handler?() == true)
+            #expect(layoutUntil(host) { host.fittingSize.height == height && action(title) != nil })
+            #expect(singleChart(in: host)?.accessibilityLabel?() == spoken(initiallyVisible))
         } else {
-            #expect(!hasDisclosure())
+            #expect(chart.accessibilityCustomActions?()?.isEmpty != false)
+            #expect(height >= CGFloat(initiallyVisible) * 28)
         }
     }
 
@@ -53,7 +58,7 @@ struct ReviewRegressionTests {
         try #require(
             layoutUntil(host) {
                 accessibilityElement(in: host) {
-                    $0.accessibilityLabel?() == "Samples" && $0.accessibilityValueDescription?()?.contains("Reading 10.0") == true
+                    $0.accessibilityLabel?()?.contains("Samples\np50 Reading 10.0") == true
                         && $0.accessibilityHelp?() == nil
                 } != nil
             })
@@ -84,18 +89,18 @@ struct ReviewRegressionTests {
         window.contentView = host
         window.orderBack(nil)
         func canvas() -> AnyObject? {
-            accessibilityElement(in: host) { $0.accessibilityLabel?() == "Chart" }
+            singleChart(in: host)
         }
         let summaryA = "Series A\nLatest Value 3, peak Value 7"
         let summaryB = "Series B\nLatest Value 9, peak Value 9"
-        try #require(layoutUntil(host) { canvas()?.accessibilityValueDescription?() == "\(summaryA)\n\(summaryB)" })
+        try #require(layoutUntil(host) { canvas()?.accessibilityLabel?() == "\(summaryA)\n\(summaryB)" })
         let descriptor = try #require((canvas() as? any AXChart)?.accessibilityChartDescriptor)
         #expect(descriptor.series.map(\.name) == ["Series A", "Series B", "Forecast", "Ceiling"])
         #expect(descriptor.series.first { $0.name == "Forecast" }?.dataPoints.last?.yValue?.__number == 15)
         #expect(descriptor.series.last?.dataPoints.compactMap { $0.yValue?.__number } == [11, 11])
 
         host.rootView = chart(hiding: [0])
-        try #require(layoutUntil(host) { canvas()?.accessibilityValueDescription?() == summaryB })
+        try #require(layoutUntil(host) { canvas()?.accessibilityLabel?() == "\(summaryB)" })
         let updated = try #require((canvas() as? any AXChart)?.accessibilityChartDescriptor)
         #expect(updated.series.map(\.name) == ["Series B", "Forecast", "Ceiling"])
         #expect(updated.series.first { $0.name == "Forecast" }?.dataPoints.last?.yValue?.__number == 12)
@@ -113,11 +118,13 @@ struct ReviewRegressionTests {
         defer { window.close() }
         window.contentView = host
         window.orderBack(nil)
-        let expected = date.formatted(Date.FormatStyle(locale: locale, timeZone: .gmt))
-        #expect(
-            layoutUntil(host) {
-                accessibilityElement(in: host) { $0.accessibilityLabel?() == "Event" && $0.accessibilityValueDescription?() == expected } != nil
-            })
+        try #require(layoutUntil(host) { singleChart(in: host) != nil })
+        let descriptor = try #require((singleChart(in: host) as? any AXChart)?.accessibilityChartDescriptor)
+        let mark = try #require(descriptor.series.flatMap(\.dataPoints).first { $0.label == "Event" })
+        #expect(mark.xValue.__number == date.timeIntervalSinceReferenceDate)
+        let axis = try #require(descriptor.xAxis as? AXNumericDataAxisDescriptor)
+        let expected = date.formatted(Date.FormatStyle(locale: locale, timeZone: .gmt).year().month().day().hour().minute().second())
+        #expect(axis.valueDescriptionProvider(mark.xValue.__number) == expected)
         #expect(accessibilityElement(in: host) { $0.accessibilityRole?() == .staticText } == nil)
     }
 
@@ -318,16 +325,17 @@ struct ReviewRegressionTests {
             let lane = TimelineLane(samples: input, domain: domain, scale: 0...800) { "\($0) MB" }
             #expect(
                 chartContains(lane.environment(\.timeZone, .gmt)) {
-                    let value: String? = $0.accessibilityValue?()
-                    return $0.accessibilityRole?() == .image && value == summary
+                    let points = ($0 as? any AXChart)?.accessibilityChartDescriptor?.series.first?.dataPoints ?? []
+                    let labels = points.filter { $0.yValue != nil }.compactMap(\.label)
+                    let reading = input.isEmpty ? "Not running" : "Maximum 738.9 MB"
+                    return $0.accessibilityLabel?() == reading && (labels.isEmpty ? "Not running" : labels.joined(separator: "\n")) == summary
                 })
         }
         let translated = TimelineLane(samples: samples, domain: domain, scale: 0...800) { "\($0) MB" }
             .environment(\.locale, Locale(identifier: "zh-Hant"))
         #expect(
             chartContains(translated) {
-                let value: String? = $0.accessibilityValue?()
-                return value?.contains("峰值738.9 MB") == true
+                ($0 as? any AXChart)?.accessibilityChartDescriptor?.series.first?.dataPoints.first?.label?.contains("峰值738.9 MB") == true
             })
     }
 
@@ -351,8 +359,8 @@ struct ReviewRegressionTests {
             #expect(
                 layoutUntil(host) {
                     accessibilityElement(in: host) {
-                        guard let value = $0.accessibilityValue?() as String? else { return false }
-                        return value.contains(title) && value.contains(hour)
+                        guard let label = $0.accessibilityLabel?() else { return false }
+                        return label.contains(title) && label.contains(hour)
                     } != nil
                 })
         }
@@ -371,10 +379,11 @@ struct ReviewRegressionTests {
         let duration = Duration.seconds(60).formatted(.units(allowed: [.days, .hours, .minutes, .seconds]).locale(locale))
         #expect(
             chartContains(strip) {
-                $0.accessibilityLabel?() == "History\nRunning" && $0.accessibilityValueDescription?() == interval
-                    && $0.accessibilityHelp?() == "Running\n\(interval) (\(duration))"
+                guard let series = ($0 as? any AXChart)?.accessibilityChartDescriptor?.series.first else { return false }
+                return series.name == "History" && series.dataPoints.first?.label == "Running\n\(interval) (\(duration))"
+                    && series.dataPoints.first?.xValue.__number == 30 && series.dataPoints.first?.yValue?.__number == 60
             })
-        #expect(chartContains(strip) { $0.accessibilityLabel?() == "History\nInspection" })
+        #expect(chartContains(strip) { ($0 as? any AXChart)?.accessibilityChartDescriptor?.series.first?.dataPoints.last?.label == "Inspection" })
     }
 
     @Test func timelineLaneAnnouncesMarksAndDatesAcrossMidnight() {
@@ -390,8 +399,12 @@ struct ReviewRegressionTests {
             let run = samples.isEmpty ? "Not running" : "Running \(clock.format(start)) to \(clock.format(end)), peak 1"
             #expect(
                 chartContains(lane.environment(\.timeZone, .gmt)) {
-                    let value: String? = $0.accessibilityValue?()
-                    return value == "\(run)\nInspection\n\(clock.second().format(mark))"
+                    guard let descriptor = ($0 as? any AXChart)?.accessibilityChartDescriptor,
+                        let event = descriptor.series.last?.dataPoints.first, let axis = descriptor.xAxis as? AXNumericDataAxisDescriptor
+                    else { return false }
+                    let activity = descriptor.series.first { $0.name == "Value" }?.dataPoints.first?.label ?? "Not running"
+                    return activity == run && event.label == "Inspection" && event.xValue.__number == mark.timeIntervalSinceReferenceDate
+                        && axis.valueDescriptionProvider(event.xValue.__number) == clock.second().format(mark)
                 })
         }
     }
@@ -439,13 +452,12 @@ struct ReviewRegressionTests {
             #expect((pixels.colorAt(x: 75, y: 3)?.alphaComponent ?? 0 > 0.95) == hidden.isEmpty)
             #expect(
                 chartContains(bar) {
-                    let value: String? = $0.accessibilityValue?()
-                    return value == percent
+                    return $0.accessibilityLabel?()?.components(separatedBy: "\n").first == percent
                 })
         }
     }
 
-    @Test func waffleAnnouncesOnePlotSummaryAndEachLedgerRow() throws {
+    @Test func waffleAnnouncesOnePlotSummaryAndIncludesEachLedgerRowInItsDescriptor() throws {
         let parts = [CapacityPart(name: "First", slot: 0, value: 75), CapacityPart(name: "Second", slot: 1, value: 25)]
         let chart = Waffle(parts: parts, total: 100) { String(Int($0)) }
         let host = NSHostingView(rootView: chart.frame(width: 344).environment(\.locale, Locale(identifier: "en_US")).environment(\.accessibilityEnabled, true))
@@ -453,20 +465,17 @@ struct ReviewRegressionTests {
         defer { window.close() }
         window.contentView = host
         window.orderBack(nil)
-        try #require(layoutUntil(host) { accessibilityElement(in: host) { $0.accessibilityLabel?() == "Chart" } != nil })
-        let plot = try #require(accessibilityElement(in: host) { $0.accessibilityLabel?() == "Chart" })
-        let summary: String? = plot.accessibilityValue?()
+        try #require(layoutUntil(host) { singleChart(in: host) != nil })
+        let plot = try #require(singleChart(in: host))
+        let summary: String? = plot.accessibilityLabel?()
         #expect(plot.accessibilityRole?() == .image)
         #expect(summary == "First: 75\nSecond: 25")
         let children = plot.accessibilityChildren?() ?? []
         #expect(children.isEmpty)
-        for cell in ["First", "75%", "Second", "25%"] {
-            #expect(
-                accessibilityElement(in: host) {
-                    let value: String? = $0.accessibilityValue?()
-                    return $0.accessibilityRole?() == .staticText && value == cell
-                } != nil)
-        }
+        #expect(singleChart(in: host) != nil)
+        let points = try #require((plot as? any AXChart)?.accessibilityChartDescriptor?.series.first?.dataPoints)
+        #expect(points.map { $0.xValue.__category } == ["First", "Second"])
+        #expect(points.compactMap { $0.yValue?.__number } == [75, 25])
     }
 
     @Test(arguments: [[], [0.0, 0], [.nan, -.infinity]] as [[Double]])
@@ -476,17 +485,31 @@ struct ReviewRegressionTests {
         #expect(chartContains(waffle) { $0.accessibilityLabel?() == "No data" })
     }
 
-    @Test func chartFormOverflowButtonCountsEventsUntilThePlotCanSeparateThem() {
+    @Test func dotTimelineActivatesEveryEventAtBothOverflowAndExpandedWidths() throws {
         let date = Date(timeIntervalSinceReferenceDate: 0)
         let items = (0..<6).map {
             DotTimeline<Int>.Item(date: date.addingTimeInterval(Double($0)), hue: .tone(\.ok), name: Text(verbatim: "Item \($0)"), id: $0)
         }
-        let dots = DotTimeline(lanes: [.init(name: "Lane", items: items)], domain: date...date.addingTimeInterval(100)) { _ in }
-        #expect(chartContains(dots.frame(width: 164)) { $0.accessibilityLabel?() == "4 events" && $0.accessibilityRole?() == .button })
-        #expect(chartContains(dots.frame(width: 944)) { $0.accessibilityLabel?() == "Item 5" && $0.accessibilityRole?() == .button })
+        var selected: [Int] = []
+        let dots = DotTimeline(lanes: [.init(name: "Lane", items: items)], domain: date...date.addingTimeInterval(100)) { selected.append($0) }
+        for width in [164.0, 944.0] {
+            let host = NSHostingView(rootView: dots.frame(width: width).environment(\.accessibilityEnabled, true))
+            let window = hostingWindow()
+            defer { window.close() }
+            window.contentView = host
+            window.orderBack(nil)
+            try #require(layoutUntil(host) { singleChart(in: host) != nil })
+            for index in items.indices {
+                let chart = try #require(singleChart(in: host))
+                if index > 0 { #expect(chart.accessibilityPerformIncrement?() == true) }
+                try #require(layoutUntil(host) { (singleChart(in: host)?.accessibilityValue?() as String?)?.contains("Item \(index)") == true })
+                #expect(singleChart(in: host)?.accessibilityPerformPress?() == true)
+            }
+            #expect(selected.suffix(items.count) == Array(items.indices))
+        }
     }
 
-    @Test func chartFormSwimlaneHelpUsesTheOriginalInterval() {
+    @Test func swimlaneDescriptorUsesTheOriginalInterval() {
         let start = Date(timeIntervalSinceReferenceDate: 0)
         let end = start.addingTimeInterval(90)
         let lane = SwimlaneTimeline.Lane(name: "History", slot: 0, spans: [(start, end)])
@@ -494,15 +517,18 @@ struct ReviewRegressionTests {
         let locale = Locale(identifier: "en_US")
         let interval = (start..<end).formatted(.interval.year().month().day().hour().minute().second().locale(locale))
         let duration = Duration.seconds(90).formatted(.units(allowed: [.days, .hours, .minutes, .seconds]).locale(locale))
-        #expect(chartContains(swim) { $0.accessibilityHelp?() == "History\n\(interval) (\(duration))" })
+        #expect(
+            chartContains(swim) {
+                ($0 as? any AXChart)?.accessibilityChartDescriptor?.series.first?.dataPoints.first?.label == "History\n\(interval) (\(duration))"
+            })
     }
 
-    @Test func chartFormSubsecondSpanHelpIncludesItsDuration() {
+    @Test func swimlaneDescriptorIncludesSubsecondDurations() {
         let start = Date(timeIntervalSinceReferenceDate: 0)
         let end = start.addingTimeInterval(0.125)
         let span = SwimlaneTimeline.Lane(name: "Span", slot: 0, spans: [(start, end)])
         let chart = SwimlaneTimeline(lanes: [span], domain: start...start.addingTimeInterval(100))
-        #expect(chartContains(chart) { $0.accessibilityHelp?()?.contains("125 ms") == true })
+        #expect(chartContains(chart) { ($0 as? any AXChart)?.accessibilityChartDescriptor?.series.first?.dataPoints.first?.label?.contains("125 ms") == true })
     }
 
     @Test(arguments: [false, true])
@@ -515,8 +541,9 @@ struct ReviewRegressionTests {
             .environment(\.chartHover, .constant(.init(date: hovered ? start : nil)))
         #expect(
             chartContains(chart) {
-                let value: String? = $0.accessibilityValue?()
-                return value == "Latest -3 units, peak 8 units" && (!hovered || $0.accessibilityHelp?() == "2 units")
+                let label = $0.accessibilityLabel?()
+                let points = ($0 as? any AXChart)?.accessibilityChartDescriptor?.series.first?.dataPoints
+                return label?.contains("Level\nLatest -3 units, peak 8 units") == true && points?.first?.yValue?.__number == 2
             })
     }
 
@@ -527,8 +554,8 @@ struct ReviewRegressionTests {
         for (hidden, expected) in [(Set<Int>(), "Each band is 1/3 of 55.6 MB"), ([0], "Each band is 1/3 of 20.0 MB")] {
             #expect(
                 chartContains(chart.environment(\.chartHiddenSeries, hidden)) {
-                    let value: String? = $0.accessibilityValue?()
-                    return value == expected
+                    let label = $0.accessibilityLabel?()
+                    return label?.contains(expected) == true
                 })
         }
     }
@@ -540,8 +567,8 @@ struct ReviewRegressionTests {
         let chart = HorizonRows(rows: [row], domain: start...start.addingTimeInterval(60))
         #expect(
             chartContains(chart) {
-                let value: String? = $0.accessibilityValue?()
-                return value == "Each band is 1/3 of \(formatted)"
+                let label = $0.accessibilityLabel?()
+                return label?.contains("Each band is 1/3 of \(formatted)") == true
             })
     }
 
@@ -556,10 +583,18 @@ struct ReviewRegressionTests {
         window.orderBack(nil)
         let interval = (start.addingTimeInterval(60)..<start.addingTimeInterval(120)).formatted(
             .interval.year().month().day().hour().minute().second().locale(Locale(identifier: "en_US")))
-        let label = "\(interval)\nBucket 2: 7\nSlot 1: 2\nSlot 2: 0\nSlot 3: 4\nOther: 1"
-        try #require(layoutUntil(host) { accessibilityButton(label, in: host) != nil })
-        #expect(accessibilityButton(label, in: host)?.accessibilityPerformPress?() == true)
+        let value = "\(interval)\nBucket 2: 7\nSlot 1: 2\nSlot 2: 0\nSlot 3: 4\nOther: 1"
+        try #require(layoutUntil(host) { singleChart(in: host) != nil })
+        #expect(singleChart(in: host)?.accessibilityPerformIncrement?() == true)
+        try #require(layoutUntil(host) { (singleChart(in: host)?.accessibilityValue?() as String?) == value })
+        #expect(singleChart(in: host)?.accessibilityLabel?() == "Latest 7, peak 7")
+        #expect(selected == nil)
+        #expect(singleChart(in: host)?.accessibilityPerformPress?() == true)
         #expect(selected == 1)
+        #expect(singleChart(in: host)?.accessibilityPerformDecrement?() == true)
+        try #require(layoutUntil(host) { (singleChart(in: host)?.accessibilityValue?() as String?)?.contains("Bucket 1: 2") == true })
+        #expect(singleChart(in: host)?.accessibilityPerformPress?() == true)
+        #expect(selected == 0)
     }
 
     @Test(arguments: [LayoutDirection.leftToRight, .rightToLeft])
@@ -880,6 +915,367 @@ struct ReviewRegressionTests {
         #expect(layoutUntil(host, condition: filled))
     }
 
+    @Test func chartsExposeOneElementContainingAllPlottedSeries() throws {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let end = start.addingTimeInterval(60)
+        let domain = start...end
+        let parts = (1...10).map { CapacityPart(name: Text(verbatim: "Part \($0)"), slot: $0, value: Double($0)) }
+        let values = parts.map { Optional($0.value) }
+        let format: (Double) -> String = { $0.formatted() }
+        let points = [(date: start, value: Double?(2)), (date: end, value: Double?(4))]
+        func check(_ chart: some View, _ expected: [[Double?]], sourceLocation: SourceLocation = #_sourceLocation) throws {
+            let view = chart.frame(width: 360, height: 160)
+                .environment(\.accessibilityEnabled, true)
+                .environment(\.chartAccessibilityTitle, Text(verbatim: "Measured"))
+            let host = NSHostingView(rootView: view)
+            let window = hostingWindow()
+            defer { window.close() }
+            window.contentView = host
+            window.orderBack(nil)
+            try #require(layoutUntil(host) { singleChart(in: host) != nil }, sourceLocation: sourceLocation)
+            let element = try #require(singleChart(in: host), sourceLocation: sourceLocation)
+            let descriptor = try #require((element as? any AXChart)?.accessibilityChartDescriptor, sourceLocation: sourceLocation)
+            #expect(
+                element.accessibilityLabel?() == (descriptor.title ?? "") && !(element.accessibilityValue?() as String? ?? "").isEmpty,
+                sourceLocation: sourceLocation)
+            #expect(descriptor.series.map { $0.dataPoints.map { $0.yValue?.__number } } == expected, sourceLocation: sourceLocation)
+        }
+        try check(Waffle(parts: parts, total: 55, format: format), [values])
+        try check(DonutChart(parts: parts, format: format), [values])
+        try check(CapacityBar(parts: parts, total: 55), [values])
+        try check(Meter(value: 0.45), [[0.45]])
+        try check(ShareBar(fraction: 0.3), [[0.3]])
+        try check(MenuBarLevel(caption: "Level", parts: [0.1, 0.2]), [[0.1, 0.2]])
+        try check(RankedBars(rows: [.init(name: "A", value: Text("2"), fraction: 0.3, slot: 0)]), [[0.3]])
+        try check(DivergingBars(rows: [.init(name: "A", left: 2, right: 4, slot: 1)], format: format), [[2], [4]])
+        try check(
+            Scatter(
+                points: [Scatter.Point(id: 0, name: "A", slot: 1, x: 1, y: 2), .init(id: 1, name: "B", slot: 1, x: 3, y: 4)],
+                x: "X", y: "Y", xFormat: format, yFormat: format), [[2, 4]])
+        let samples = (0..<501).map(Double.init)
+        try check(Raincloud(rows: [.init(name: "A", slot: 0, samples: samples)], format: format), [samples.map(Optional.some)])
+        try check(Sparkbar(counts: [2, 4]), [[2, 4]])
+        try check(Sparkbar(counts: [2, 4], slots: [[1], [1, 2]]), [[2, 4], [1, 1], [0, 2], [1, 1]])
+        try check(SampleChart(series: [.init(name: "A", slot: 0, points: points)], mode: .stacked, format: format), [[2, 4]])
+        try check(HorizonRows(rows: [.init(name: "A", slot: 0, points: points)], domain: domain), [[2, 4]])
+        try check(TimelineLane(samples: points.map { .init(date: $0.date, value: $0.value) }, domain: domain, scale: 0...10, format: format), [[2, 4]])
+        let ticks = (0..<160).map { StateStrip.Tick(date: start.addingTimeInterval(Double($0) / 4), name: "Event") }
+        try check(
+            StateStrip(rows: [.init(name: "History", spans: [.init(start: start, end: end, state: .running)], ticks: ticks)], domain: domain),
+            [[60] + Array(repeating: nil, count: ticks.count)])
+        try check(
+            SwimlaneTimeline(lanes: [.init(name: "A", slot: 0, spans: [(start, end)], dots: [.init(date: end, tone: \.ok, name: "Event")])], domain: domain),
+            [[60, nil]])
+        try check(DotTimeline(lanes: [.init(name: "A", items: [.init(date: start, tone: \.ok, name: "Event", id: 1)])], domain: domain) { _ in }, [[nil]])
+        let days = [(date: start, value: Double?(2)), (date: start.addingTimeInterval(86400), value: Double?(4))]
+        try check(ActivityCalendar(days: days, format: format).environment(\.timeZone, .gmt), [[2, 4]])
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        calendar.firstWeekday = 2
+        let hours = WeekHeatmap.buckets(for: days, calendar: calendar)
+        try check(WeekHeatmap(values: days, format: format).environment(\.calendar, calendar).environment(\.timeZone, .gmt), hours)
+        try check(StateStrip(rows: [], domain: domain), [])
+        try check(HorizonRows(rows: [], domain: domain), [])
+        try check(Meter(value: 1).environment(\.chartHiddenSeries, [0]), [])
+    }
+
+    @Test func chartAccessibilityUsesOnlyPublicTextAndScopedEnvironmentReads() throws {
+        let source = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Sources/SheerUI/ChartAccessibility.swift")
+        let code = try String(contentsOf: source, encoding: .utf8)
+        #expect(!code.contains("._resolveText("))
+        #expect(!code.contains(#"@Environment(\.self)"#))
+    }
+
+    @Test func chartValuesSurviveLabelOverridesAndCombineWithMenuRows() {
+        let meter = Meter(value: 0.4)
+        #expect(
+            chartContains(meter) {
+                $0.accessibilityLabel?() == "40%" && ($0.accessibilityValue?() as String?) == nil
+            })
+        #expect(
+            chartContains(meter.accessibilityLabel("Used")) {
+                let descriptor = ($0 as? any AXChart)?.accessibilityChartDescriptor
+                return $0.accessibilityLabel?() == "Used" && descriptor?.series.first?.dataPoints.first?.yValue?.__number == 0.4
+            })
+        let titled = meter.environment(\.chartAccessibilityTitle, Text(verbatim: "Capacity"))
+        #expect(
+            chartContains(titled) {
+                $0.accessibilityLabel?() == "Capacity" && ($0.accessibilityValue?() as String?) == "40%"
+            })
+        #expect(
+            chartContains(titled.accessibilityLabel("Used")) {
+                $0.accessibilityLabel?() == "Used" && ($0.accessibilityValue?() as String?) == "40%"
+            })
+        #expect(
+            chartContains(MenuBarRow("Storage", fraction: 0.4)) {
+                let spoken = [$0.accessibilityLabel?(), $0.accessibilityValue?() as String?].compactMap { $0 }.joined(separator: " ")
+                return spoken.contains("Storage") && spoken.contains("40%") && !spoken.contains("Chart")
+            })
+    }
+
+    @Test func chartValueAndDescriptorFollowLegendChangesAfterBeingRead() throws {
+        let meter = Meter(value: 0.75)
+        func chart(_ hidden: Set<Int>) -> some View {
+            meter.environment(\.chartHiddenSeries, hidden).environment(\.accessibilityEnabled, true)
+        }
+        let host = NSHostingView(rootView: chart([]))
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        for hidden: Set<Int> in [[], [0], []] {
+            host.rootView = chart(hidden)
+            #expect(
+                layoutUntil(host) {
+                    guard let element = singleChart(in: host), let descriptor = (element as? any AXChart)?.accessibilityChartDescriptor else { return false }
+                    return element.accessibilityLabel?() == (hidden.isEmpty ? "75%" : "No data")
+                        && descriptor.series.count == (hidden.isEmpty ? 1 : 0)
+                })
+        }
+    }
+
+    @Test func donutAndCapacityBarSpeakPartsAndDistinguishDuplicateCategories() {
+        let parts = [CapacityPart(name: "Cache", slot: 0, value: 5), CapacityPart(name: "Cache", slot: 1, value: 3)]
+        let donut = DonutChart(parts: parts, total: 10, format: { "\(Int($0)) GB" })
+        #expect(
+            chartContains(donut) {
+                let descriptor = ($0 as? any AXChart)?.accessibilityChartDescriptor
+                let points = descriptor?.series.first?.dataPoints ?? []
+                return $0.accessibilityLabel?() == "10 GB\nTotal\nCache: 5 GB\nCache: 3 GB\nUnused: 2 GB"
+                    && points.map { $0.xValue.__category } == ["Cache", "Cache (2)", "Unused"]
+                    && points.map { $0.yValue?.__number } == [5, 3, 2]
+            })
+        #expect(chartContains(CapacityBar(parts: parts, total: 10)) { $0.accessibilityLabel?() == "80%\nCache: 5\nCache: 3" })
+    }
+
+    @Test func scatterNamesItsSlotsAndDescribesThePlottedLogCoordinates() {
+        let points = [
+            Scatter.Point(id: 0, name: "Floor", slot: ChartPalette.otherSlot, x: -1, y: 0),
+            Scatter.Point(id: 1, name: "Positive", slot: 0, x: 0.2, y: 0.02)
+        ]
+        let chart = Scatter(points: points, x: "X", y: "Y", xFormat: String.init(describing:), yFormat: String.init(describing:), logX: true, logY: true)
+        #expect(
+            chartContains(chart) {
+                guard let descriptor = ($0 as? any AXChart)?.accessibilityChartDescriptor, let point = descriptor.series.first?.dataPoints.first else {
+                    return false
+                }
+                return descriptor.series.map(\.name) == ["Other", "Series 1"]
+                    && (descriptor.xAxis as? AXNumericDataAxisDescriptor)?.scaleType == .log10 && descriptor.yAxis?.scaleType == .log10
+                    && point.xValue.__number == 0.1 && point.yValue?.__number == 0.01 && point.label?.contains("shown at axis floor") == true
+            })
+    }
+
+    @Test func focusedEventFollowsItsIDAndClampsWhenRemoved() throws {
+        let date = Date(timeIntervalSinceReferenceDate: 32)
+        var selected: Int?
+        func chart(_ ids: [Int]) -> some View {
+            let items = ids.map { DotTimeline<Int>.Item(date: date.addingTimeInterval(Double($0)), tone: \.ok, name: Text(verbatim: "Item \($0)"), id: $0) }
+            return DotTimeline(lanes: [.init(name: "Lane", items: items)], domain: date...date.addingTimeInterval(60)) { selected = $0 }
+                .environment(\.timeZone, .gmt).environment(\.locale, Locale(identifier: "en_US")).environment(\.accessibilityEnabled, true)
+        }
+        let host = NSHostingView(rootView: chart([1, 2, 3]))
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        func checkFocus(_ id: Int) throws {
+            let stamp = date.addingTimeInterval(Double(id)).formatted(
+                Date.FormatStyle(locale: Locale(identifier: "en_US"), timeZone: .gmt).year().month().day().hour().minute().second())
+            try #require(layoutUntil(host) { (singleChart(in: host)?.accessibilityValue?() as String?)?.hasSuffix("Item \(id)\n\(stamp)") == true })
+            let element = try #require(singleChart(in: host))
+            #expect(element.accessibilityHelp?() == "Activate the focused mark.")
+            #expect(element.accessibilityPerformPress?() == true)
+            #expect(selected == id)
+        }
+        try checkFocus(1)
+        host.rootView = chart([0, 1, 2, 3])
+        try checkFocus(1)
+        #expect(singleChart(in: host)?.accessibilityPerformIncrement?() == true)
+        try checkFocus(2)
+        host.rootView = chart([0])
+        try checkFocus(0)
+        host.rootView = chart([0, 1, 2])
+        try checkFocus(0)
+    }
+
+    @Test func focusedEventKeepsItsLaneWhenItemIDsRepeat() throws {
+        let date = Date(timeIntervalSinceReferenceDate: 0)
+        let locale = Locale(identifier: "en_US")
+        let lanes: [DotTimeline<Int>.Lane] = ["First", "Second"].map { name in
+            .init(name: Text(verbatim: name), items: [.init(date: date, tone: \.ok, name: "Event", id: 7)])
+        }
+        var selected: [Int] = []
+        let dots = DotTimeline(lanes: lanes, domain: date...date.addingTimeInterval(60)) { selected.append($0) }
+        func chart(hiding hidden: Set<Int>) -> some View {
+            dots.environment(\.chartHiddenSeries, hidden).environment(\.locale, locale).environment(\.timeZone, .gmt).environment(\.accessibilityEnabled, true)
+        }
+        let host = NSHostingView(rootView: chart(hiding: []))
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        let stamp = date.formatted(Date.FormatStyle(locale: locale, timeZone: .gmt).year().month().day().hour().minute().second())
+        func reads(_ lane: String) -> Bool {
+            layoutUntil(host) { (singleChart(in: host)?.accessibilityValue?() as String?) == "\(lane)\nEvent\n\(stamp)" }
+        }
+        try #require(reads("First"))
+        #expect(singleChart(in: host)?.accessibilityPerformIncrement?() == true)
+        try #require(reads("Second"))
+        host.rootView = chart(hiding: [0])
+        try #require(reads("Second"))
+        host.rootView = chart(hiding: [])
+        try #require(reads("Second"))
+        #expect(singleChart(in: host)?.accessibilityPerformPress?() == true)
+        #expect(selected == [7])
+    }
+
+    @Test(arguments: [false, true])
+    func adjustableChartKeepsItsElementAcrossEmptySelections(titled: Bool) throws {
+        var selected: [Int] = []
+        func chart(_ counts: [Int]) -> some View {
+            Sparkbar(counts: counts, domain: nil) { selected.append($0) }
+                .environment(\.chartAccessibilityTitle, titled ? Text(verbatim: "Events") : nil)
+                .environment(\.locale, Locale(identifier: "en_US")).environment(\.accessibilityEnabled, true)
+        }
+        let host = NSHostingView(rootView: chart([4, 5]))
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        try #require(layoutUntil(host) { singleChart(in: host) != nil })
+        let element = try #require(singleChart(in: host))
+        func reads(_ label: String, _ value: String?) -> Bool {
+            layoutUntil(host) {
+                guard let current = singleChart(in: host), current === element else { return false }
+                return current.accessibilityLabel?() == label && (current.accessibilityValue?() as String?) == value
+            }
+        }
+        try #require(reads(titled ? "Events" : "Latest 5, peak 5", titled ? "Latest 5, peak 5" : "Bucket 1: 4"))
+        #expect(element.accessibilityPerformIncrement?() == true)
+        try #require(reads(titled ? "Events" : "Latest 5, peak 5", "Bucket 2: 5"))
+        host.rootView = chart([])
+        try #require(reads(titled ? "Events" : "No data", titled ? "No data" : nil))
+        #expect(element.accessibilityHelp?() == nil)
+        #expect(element.accessibilityPerformIncrement?() == true)
+        _ = element.accessibilityPerformPress?()
+        #expect(selected.isEmpty)
+        host.rootView = chart([6, 7])
+        try #require(reads(titled ? "Events" : "Latest 7, peak 7", titled ? "Latest 7, peak 7" : "Bucket 1: 6"))
+        #expect(element.accessibilityPerformPress?() == true)
+        #expect(selected == [0])
+    }
+
+    @Test func markFocusResolvesAgainstCurrentCountAndPartialIDs() throws {
+        func marks(_ count: Int, _ ids: [AnyHashable]) -> ChartMarkSelection {
+            ChartMarkSelection(count: count, ids: ids, value: { Text($0, format: .number) }, activate: { _ in })
+        }
+        let first = ChartMarkSelection.Focus()
+        let initial = marks(3, ["a", "b"])
+        #expect(first.resolve(in: initial) == 0)
+        let second = try #require(first.adjusted(.increment, in: initial))
+        let reordered = marks(3, ["b", "a"])
+        let next = try #require(second.adjusted(.increment, in: reordered))
+        #expect(next.resolve(in: reordered) == 1)
+        let unkeyed = try #require(next.adjusted(.increment, in: reordered))
+        #expect(unkeyed.resolve(in: reordered) == 2)
+        #expect(unkeyed.resolve(in: marks(1, ["c"])) == 0)
+        #expect(unkeyed.resolve(in: marks(1, ["d", "c"])) == 0)
+        #expect(unkeyed.adjusted(.decrement, in: marks(0, [])) == nil)
+        #expect(unkeyed.resolve(in: marks(2, ["a", "d"])) == 0)
+    }
+
+    @Test func unstackedBucketsRespectTheCalendarAndTimeZoneAfterShrinking() throws {
+        let date = Date(timeIntervalSinceReferenceDate: 0)
+        let zone = try #require(TimeZone(identifier: "Asia/Tokyo"))
+        let locale = Locale(identifier: "en_US")
+        var calendar = Calendar(identifier: .buddhist)
+        calendar.timeZone = zone
+        var selected: Int?
+        func chart(_ counts: [Int]) -> some View {
+            Sparkbar(counts: counts, domain: date...date.addingTimeInterval(60)) { selected = $0 }
+                .environment(\.locale, locale).environment(\.calendar, calendar).environment(\.timeZone, zone).environment(\.accessibilityEnabled, true)
+        }
+        let host = NSHostingView(rootView: chart([1, 2, 3]))
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        try #require(layoutUntil(host) { singleChart(in: host) != nil })
+        for index in [2, 3] {
+            #expect(singleChart(in: host)?.accessibilityPerformIncrement?() == true)
+            try #require(layoutUntil(host) { (singleChart(in: host)?.accessibilityValue?() as String?)?.hasSuffix("Bucket \(index): \(index)") == true })
+        }
+        host.rootView = chart([4])
+        let interval = (date..<date.addingTimeInterval(60)).formatted(
+            Date.IntervalFormatStyle(locale: locale, calendar: calendar, timeZone: zone).year().month().day().hour().minute().second())
+        try #require(layoutUntil(host) { (singleChart(in: host)?.accessibilityValue?() as String?) == "\(interval)\nBucket 1: 4" })
+        #expect(singleChart(in: host)?.accessibilityLabel?() == "Latest 4, peak 4")
+        host.rootView = chart([4, 5, 6])
+        try #require(layoutUntil(host) { (singleChart(in: host)?.accessibilityValue?() as String?)?.hasSuffix("Bucket 1: 4") == true })
+        #expect(singleChart(in: host)?.accessibilityPerformPress?() == true)
+        #expect(selected == 0)
+    }
+
+    @Test func chartHoverChangesReuseTheSummaryAndDescriptor() throws {
+        var summaries = 0
+        var descriptors = 0
+        func summary() -> Text {
+            summaries += 1
+            return Text(verbatim: "Measured")
+        }
+        let chart = Rectangle().chartAccessibility(summary: summary()) { _ in
+            descriptors += 1
+            return ChartAccessibilityData(series: [.init(points: [.init(x: 1, y: 2)])])
+        }
+        func root(_ date: Date?) -> some View {
+            chart.environment(\.chartHover, .constant(ChartHover(date: date))).environment(\.accessibilityEnabled, true)
+        }
+        let host = NSHostingView(rootView: root(nil))
+        let window = hostingWindow()
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        #expect(descriptors == 0)
+        let element = try #require(singleChart(in: host))
+        #expect(element.accessibilityLabel?() == "Measured")
+        #expect(descriptors > 0 && summaries > 0)
+        let counts = (summaries, descriptors)
+        host.rootView = root(Date(timeIntervalSinceReferenceDate: 12))
+        host.layoutSubtreeIfNeeded()
+        let updated = try #require(singleChart(in: host))
+        #expect(updated.accessibilityLabel?() == "Measured")
+        #expect(summaries == counts.0)
+        #expect(descriptors == counts.1)
+    }
+
+    @Test func hiddenHorizonRowsAndEmptyHeatmapsHaveNoSeries() {
+        let date = Date(timeIntervalSinceReferenceDate: 0)
+        let horizon = HorizonRows(rows: [.init(name: "Level", slot: 0, points: [(date, 3)])], domain: date...date.addingTimeInterval(10))
+        for chart in [AnyView(horizon.environment(\.chartHiddenSeries, [0])), AnyView(WeekHeatmap(values: [], format: String.init(describing:)))] {
+            #expect(
+                chartContains(chart) {
+                    $0.accessibilityLabel?() == "No data" && ($0 as? any AXChart)?.accessibilityChartDescriptor?.series.isEmpty == true
+                })
+        }
+    }
+
+    @Test func descriptorFormatsPercentagesInTheViewLocale() {
+        let locale = Locale(identifier: "fr_FR")
+        #expect(
+            chartContains(Meter(value: 0.5).environment(\.locale, locale)) {
+                ($0 as? any AXChart)?.accessibilityChartDescriptor?.yAxis?.valueDescriptionProvider(0.5) == 0.5.formatted(.percent.locale(locale))
+            })
+    }
+
+    private func singleChart(in host: NSView) -> AnyObject? {
+        guard let children = host.accessibilityChildren(), children.count == 1 else { return nil }
+        let element = children[0] as AnyObject
+        guard element.accessibilityChildren?()?.isEmpty != false, (element as? any AXChart)?.accessibilityChartDescriptor != nil else { return nil }
+        return element
+    }
+
     private func chartContains(_ chart: some View, matching matches: (AnyObject) -> Bool) -> Bool {
         let host = NSHostingView(rootView: chart.frame(width: 344).environment(\.locale, Locale(identifier: "en_US")).environment(\.accessibilityEnabled, true))
         let window = hostingWindow()
@@ -1121,7 +1517,7 @@ struct ReviewRegressionTests {
         let ring = CGRect(x: 0, y: 0, width: 220, height: 220)
         let ledger = CGRect(x: 236, y: 74, width: 244, height: 72)
         let pointer = ChartPointerLocation()
-        let chart = DonutChart(parts: parts, total: 8, format: { $0.formatted() }, center: customCenter ? Text("Summary") : nil)
+        let chart = DonutPlot(data: data, parts: parts, format: { $0.formatted() }, center: customCenter ? Text("Summary") : nil)
             .frame(width: 480, height: 220)
             .environment(pointer)
             .environment(\.locale, Locale(identifier: "en_US"))
