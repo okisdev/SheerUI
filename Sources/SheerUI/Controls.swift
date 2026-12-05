@@ -70,7 +70,7 @@ public struct CapsuleButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @State private var hovering = false
     /// How far the text has grown past its standard size, so the capsule grows with its title; it stays 1 where text does not scale.
-    @ScaledMetric(relativeTo: .body) private var textScale: CGFloat = 1
+    @ScaledMetric(relativeTo: .body) private var scaledHundred: CGFloat = 100
 
     public init(weight: Weight = .plain, size: CGFloat = Metrics.control) {
         self.weight = weight
@@ -92,7 +92,7 @@ public struct CapsuleButtonStyle: ButtonStyle {
             .font(theme.type.font(.body, standardWeight: .medium))
             .foregroundStyle(foreground)
             .padding(.horizontal, theme.density.length(size < Metrics.control ? Metrics.space12 : Metrics.space16))
-            .frame(height: theme.density.dimension(size) * max(1, textScale))
+            .frame(minHeight: theme.density.dimension(size) * max(1, scaledHundred / 100))
             .background(fill(pressed: configuration.isPressed), in: .capsule)
             .opacity(enabled ? 1 : weight == .ink ? 0.4 : 0.45)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
@@ -201,7 +201,7 @@ public struct CapsuleTabs<Value: Hashable>: View {
     @Namespace private var namespace
     /// How far the text has grown past its standard size, so the capsules grow with it instead of clipping larger text; it stays 1
     /// where text does not scale.
-    @ScaledMetric(relativeTo: .body) private var textScale: CGFloat = 1
+    @ScaledMetric(relativeTo: .body) private var scaledHundred: CGFloat = 100
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
@@ -233,7 +233,7 @@ public struct CapsuleTabs<Value: Hashable>: View {
         self.size = size
     }
 
-    private var height: CGFloat { theme.density.dimension(size) * max(1, textScale) }
+    private var height: CGFloat { theme.density.dimension(size) * max(1, scaledHundred / 100) }
 
     public var body: some View {
         if let label {
@@ -268,7 +268,7 @@ public struct CapsuleTabs<Value: Hashable>: View {
                     }
                     .font(theme.type.font(.body, standardWeight: .medium))
                     .foregroundStyle(RowSecondaryInk(resting: chosen ? theme.palette.ink : nil))
-                    .padding(.horizontal, theme.density.length(Self.tabPadding))
+                    .padding(.horizontal, theme.density.length(Self.tabPadding) * max(1, scaledHundred / 100))
                     .frame(height: height - 2 * theme.density.length(Metrics.space2))
                     .contentShape(.capsule)
                 }

@@ -2,13 +2,13 @@
 
 ## 0.1.14
 
-- `IconTabBar` counts places from the leading edge, so in a right to left layout a tap or a slide lands on the place under the finger and the capsule sits on it; a slide cancelled by the system no longer leaves the capsule where the finger was, and a drag up or down from the bar changes nothing
+- `IconTabBar` counts places from the leading edge, so in a right to left layout a tap or a slide lands on the place under the finger and the capsule sits on it; a slide that wanders away and comes back is still a slide rather than a tap on the place shown, a drag mostly up or down from the bar changes nothing, and the capsule returns without motion when Reduce Motion is on
 - a pushed page's swipe back goes back in the layout's direction, waits for a stack inside the page that has pages of its own, and on iOS 26 reads a row of pages from its leading end, so paging back in a right to left layout pages instead of leaving; its back arrow points back in either direction
-- `pushedPageBar` keeps its middle clear of however many commands the page sends, and draws a `pageBarCenter` too wide for the room left (as at the largest text sizes) smaller instead of over the back button
-- `PageBar` moves its controls under the title when the row cannot hold both, and lets them scroll sideways when even that row is too narrow, so the bar never grows past the screen
-- `CapsuleTabs` and `CapsuleButtonStyle` grow with Dynamic Type instead of clipping larger text
+- `pushedPageBar` keeps its middle clear of the commands the page sends and forgets their room when they go, and draws a `pageBarCenter` too wide or too tall for the room left (as at the largest text sizes) smaller instead of over the ends of the bar
+- `PageBar` moves its controls under the title when the row cannot hold both at their natural widths, and lets them scroll sideways when even that row is too narrow, so the bar keeps the full width and never grows past the screen
+- `CapsuleTabs` and `CapsuleButtonStyle` grow with Dynamic Type, height and padding together, instead of clipping larger text, and a capsule button whose title wraps grows to hold it
 - `CardGroup`, `CardSection`, `CardLabel`, `CardNote` and `FactLine` take their fill, hairline, radius, insets and inks from `theme`; `FactLine` keeps every line of a value of several lines and, as a labeled content, lets VoiceOver reach each control in a value
-- `EmptyLine` on a phone insets itself outside a card and is as tall as a phone row
+- `EmptyLine` on a phone is as tall as a phone row and insets itself only outside a card, a cards form or a grouped list
 
 ## 0.1.13
 

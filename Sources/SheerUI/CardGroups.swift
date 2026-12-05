@@ -148,6 +148,7 @@ private struct FactLineStyle: LabeledContentStyle {
                 Spacer(minLength: theme.density.length(Metrics.space8))
                 value.multilineTextAlignment(.trailing).fixedSize()
             }
+            .padding(.vertical, 6)
             VStack(alignment: .leading, spacing: 2) {
                 configuration.label.foregroundStyle(theme.palette.ink)
                 value.font(.subheadline).fixedSize(horizontal: false, vertical: true)

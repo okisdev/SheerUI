@@ -26,7 +26,10 @@ public struct IconTabBar<Value: Hashable>: View {
     @State private var width: CGFloat = 0
     /// Where a slide's finger is, cleared by the system when the slide ends or is cancelled, so the capsule never stays
     /// where an interrupted slide left it.
-    @GestureState(resetTransaction: Transaction(animation: .spring(duration: 0.25, bounce: 0))) private var dragX: CGFloat?
+    @GestureState private var dragX: CGFloat?
+    /// Whether the touch under way has travelled along the bar, set as it moves and cleared when the next touch begins, so a
+    /// finger that slides away and comes back is still a slide when it lifts.
+    @State private var wandered = false
     private let items: [Item]
     @Binding private var selected: Value
     private let reselect: ((Value) -> Void)?
@@ -52,6 +55,11 @@ public struct IconTabBar<Value: Hashable>: View {
         guard slot > 0, !items.isEmpty else { return 0 }
         let visual = min(items.count - 1, max(0, Int(x / slot)))
         return direction == .rightToLeft ? items.count - 1 - visual : visual
+    }
+
+    /// Travel along the bar rather than up or down from it: past a few points sideways, and more sideways than vertical.
+    private static func alongBar(_ translation: CGSize) -> Bool {
+        abs(translation.width) > Metrics.space4 && abs(translation.width) >= abs(translation.height)
     }
 
     /// The middle of place `index`, from the bar's left edge.
@@ -89,6 +97,7 @@ public struct IconTabBar<Value: Hashable>: View {
                     Capsule().fill(theme.palette.selected)
                         .frame(width: Metrics.tabItemWidth, height: Metrics.tabItemHeight)
                         .offset(x: center - Metrics.tabItemWidth / 2)
+                        .animation(reduceMotion ? nil : .spring(duration: 0.25, bounce: 0), value: dragX == nil)
                 }
                 .environment(\.layoutDirection, .leftToRight)
             }
@@ -103,13 +112,18 @@ public struct IconTabBar<Value: Hashable>: View {
         .gesture(
             DragGesture(minimumDistance: 0)
                 .updating($dragX) { drag, x, _ in
-                    guard slot > 0, x != nil || abs(drag.translation.width) > Metrics.space4 else { return }
+                    guard slot > 0, x != nil || Self.alongBar(drag.translation) else { return }
                     x = drag.location.x
+                }
+                .onChanged { drag in
+                    if drag.translation == .zero { wandered = false }
+                    if Self.alongBar(drag.translation) { wandered = true }
                 }
                 .onEnded { drag in
                     guard slot > 0 else { return }
+                    let slid = wandered
+                    wandered = false
                     let under = index(at: drag.location.x)
-                    let slid = abs(drag.translation.width) > Metrics.space4
                     if !slid {
                         // A finger that barely moved is a tap; one that went up or down instead of along the bar did not mean
                         // the bar and changes nothing.

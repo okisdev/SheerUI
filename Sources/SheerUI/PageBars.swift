@@ -10,6 +10,8 @@ public struct PageBar<Trailing: View>: View {
     let title: Text
     let meta: Text?
     let trailing: Trailing
+    @State private var room: CGFloat = 0
+    @State private var naturalWidth: CGFloat = 0
 
     public init(title: Text, meta: Text? = nil, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
@@ -26,27 +28,45 @@ public struct PageBar<Trailing: View>: View {
     }
 
     public var body: some View {
+        // The title and its controls share the row while it holds both, measured at their natural widths; otherwise the controls
+        // move under the title, scrolling sideways if even that row is too narrow, so the bar never grows past the screen.
+        let stacked = naturalWidth > room && room > 0
         VStack(alignment: .leading, spacing: 0) {
-            // The title and its controls share the row while it holds both; at the largest text sizes the controls move under the
-            // title, and scroll sideways if even that row is too narrow, so the bar never grows past the screen.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Metrics.space8) {
-                    heading
-                    Spacer(minLength: 0)
-                    trailing
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    heading
-                    HStack(spacing: Metrics.space8) { trailing }
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    heading
-                    ScrollView(.horizontal) { HStack(spacing: Metrics.space8) { trailing } }.scrollIndicators(.hidden)
-                }
+            HStack(spacing: Metrics.space8) {
+                heading
+                Spacer(minLength: 0)
+                if !stacked { trailing }
             }
             .frame(minHeight: Metrics.control + 4)
-            (meta ?? Text(verbatim: " ")).font(.caption).foregroundStyle(.secondary).lineLimit(1).padding(.top, -2)
+            if stacked {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Metrics.space8) { trailing }
+                    ScrollView(.horizontal) { HStack(spacing: Metrics.space8) { trailing } }.scrollIndicators(.hidden)
+                }
+                .padding(.top, 6)
+            }
+            (meta ?? Text(verbatim: " ")).font(.caption).foregroundStyle(.secondary).lineLimit(1).padding(.top, stacked ? 4 : -2)
                 .accessibilityHidden(meta == nil)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.width
+        } action: {
+            room = $0
+        }
+        .background {
+            HStack(spacing: Metrics.space8) {
+                heading.fixedSize()
+                trailing.fixedSize()
+            }
+            .fixedSize()
+            .hidden()
+            .accessibilityHidden(true)
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.width
+            } action: {
+                naturalWidth = $0
+            }
         }
         .padding(.horizontal, Metrics.pageInset)
         .padding(.vertical, 6)
@@ -125,7 +145,7 @@ private struct PushedPageBar: ViewModifier {
     let title: Text
     @State private var commandsWidth: CGFloat = 0
     @State private var barWidth: CGFloat = 0
-    @State private var centerWidth: CGFloat = 0
+    @State private var centerSize: CGSize = .zero
 
     private static let height: CGFloat = Metrics.control + 18
     private static let button: CGFloat = Metrics.control + 10
@@ -177,22 +197,25 @@ private struct PushedPageBar: ViewModifier {
             // The middle keeps clear of the wider end, the way back or the page's commands, so the two never overlap; a
             // control too wide for the room left, as at the largest text sizes, is drawn smaller rather than over the ends.
             let side = max(Self.button, commandsWidth) + 16
-            let room = max(0, barWidth - 2 * side)
+            // With commands too wide to leave any room, the middle keeps the room beside the way back alone.
+            let room = barWidth - 2 * side > 0 ? barWidth - 2 * side : max(0, barWidth - 2 * (Self.button + 16))
+            let fit =
+                centerSize.width > 0 && centerSize.height > 0 ? min(1, room / centerSize.width, (Self.height - 8) / centerSize.height) : 1
             Group {
                 if let center = items.center {
                     center.fixedSize()
-                        .onGeometryChange(for: CGFloat.self) {
-                            $0.size.width
+                        .onGeometryChange(for: CGSize.self) {
+                            $0.size
                         } action: {
-                            centerWidth = $0
+                            centerSize = $0
                         }
-                        .scaleEffect(centerWidth > room && room > 0 ? room / centerWidth : 1)
+                        .scaleEffect(max(0.4, fit))
                 } else {
                     (items.title ?? title).font(.title3.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.85).truncationMode(.middle)
                         .accessibilityAddTraits(.isHeader)
                 }
             }
-            .padding(.horizontal, side)
+            .padding(.horizontal, barWidth - 2 * side > 0 ? side : Self.button + 16)
         }
         .padding(.horizontal, Metrics.pageInset)
         .frame(height: Self.height)
@@ -248,15 +271,20 @@ private final class PopGate: NSObject, UIGestureRecognizerDelegate {
             navigation.topViewController?.navigationItem.hidesBackButton != true, let view = gesture.view
         else { return false }
         let touched = view.hitTest(gesture.location(in: view), with: nil)
-        // A stack inside the page with pages of its own goes back first, so the swipe pops its page rather than the whole outer one.
-        if let inner = Self.navigation(from: touched), inner !== navigation, inner.viewControllers.count > 1 { return false }
+        // A stack inside the page with pages of its own, at any depth, goes back first, so the swipe pops its page rather than an
+        // outer one.
+        var inner = Self.navigation(from: touched)
+        while let current = inner, current !== navigation {
+            if current.viewControllers.count > 1 { return false }
+            inner = Self.navigation(from: current.view.superview)
+        }
         // A swipe from inside the page goes back only where nothing under the finger can still scroll back sideways, as when
         // paging back to the page before in a row of pages; the edge swipe always goes back.
         guard gesture !== navigation.interactivePopGestureRecognizer else { return true }
-        let backward = view.effectiveUserInterfaceLayoutDirection
+        let direction = view.effectiveUserInterfaceLayoutDirection
         var hit = touched
         while let current = hit {
-            if let scroll = current as? UIScrollView, Self.canScrollBack(scroll, in: backward) { return false }
+            if let scroll = current as? UIScrollView, Self.canScrollBack(scroll, in: direction) { return false }
             hit = current.superview
         }
         return true
@@ -265,15 +293,18 @@ private final class PopGate: NSObject, UIGestureRecognizerDelegate {
     /// A sideways scroller already at its start waits for the swipe back, so a swipe toward the page before on the first of a row
     /// of pages goes back rather than bouncing; a swipe the other way fails the swipe back at once and pages on.
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-        guard let scroll = other.view as? UIScrollView, other === scroll.panGestureRecognizer, scroll.contentSize.width > scroll.bounds.width + 1
-        else { return false }
-        return !Self.canScrollBack(scroll, in: scroll.effectiveUserInterfaceLayoutDirection)
+        guard let scroll = other.view as? UIScrollView, other === scroll.panGestureRecognizer, Self.scrollsSideways(scroll) else { return false }
+        return !Self.canScrollBack(scroll, in: (gesture.view ?? scroll).effectiveUserInterfaceLayoutDirection)
+    }
+
+    private static func scrollsSideways(_ scroll: UIScrollView) -> Bool {
+        scroll.isScrollEnabled && scroll.contentSize.width + scroll.adjustedContentInset.left + scroll.adjustedContentInset.right > scroll.bounds.width + 1
     }
 
     /// Whether the scroller can still move toward its start: its left end in a left to right layout, its right end in a right to
     /// left one, where the swipe back also runs the other way.
     private static func canScrollBack(_ scroll: UIScrollView, in direction: UIUserInterfaceLayoutDirection) -> Bool {
-        guard scroll.isScrollEnabled, scroll.contentSize.width > scroll.bounds.width + 1 else { return false }
+        guard scrollsSideways(scroll) else { return false }
         let start = -scroll.adjustedContentInset.left
         let end = scroll.contentSize.width - scroll.bounds.width + scroll.adjustedContentInset.right
         return direction == .rightToLeft ? scroll.contentOffset.x < end - 1 : scroll.contentOffset.x > start + 1

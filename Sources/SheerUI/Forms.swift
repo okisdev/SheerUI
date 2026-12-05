@@ -5,7 +5,7 @@ public struct CardsFormStyle: FormStyle {
     public init() {}
 
     public func makeBody(configuration: Configuration) -> some View {
-        CardsFormBody(content: configuration.content)
+        CardsFormBody(content: configuration.content).environment(\.insideCard, true)
             .textRole(.body)
             .foregroundStyle(theme.palette.ink)
             .scrollContentBackground(.hidden)

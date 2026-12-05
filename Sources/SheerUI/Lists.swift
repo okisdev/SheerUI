@@ -139,7 +139,12 @@ public struct GroupedList<Content: View>: View {
 
     @Environment(\.inGroupedList) private var nested
 
+    /// A list's groups inset their rows already, so a row such as `EmptyLine` does not inset itself again.
     public var body: some View {
+        list.environment(\.insideCard, true)
+    }
+
+    @ViewBuilder private var list: some View {
         if nested {
             VStack(alignment: .leading, spacing: theme.density.length(Metrics.space18)) { content }
         } else {
