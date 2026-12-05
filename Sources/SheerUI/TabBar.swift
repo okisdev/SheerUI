@@ -22,6 +22,7 @@ public struct IconTabBar<Value: Hashable>: View {
 
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var direction
     @State private var width: CGFloat = 0
     /// Where a slide's finger is, cleared by the system when the slide ends or is cancelled, so the capsule never stays
     /// where an interrupted slide left it.
@@ -45,15 +46,24 @@ public struct IconTabBar<Value: Hashable>: View {
 
     private var slot: CGFloat { items.isEmpty ? 0 : width / CGFloat(items.count) }
 
+    /// The place under `x`, a position from the bar's left edge as touches report it; places count from the leading edge, which
+    /// is the right one in a right to left layout.
     private func index(at x: CGFloat) -> Int {
-        guard slot > 0 else { return 0 }
-        return min(items.count - 1, max(0, Int(x / slot)))
+        guard slot > 0, !items.isEmpty else { return 0 }
+        let visual = min(items.count - 1, max(0, Int(x / slot)))
+        return direction == .rightToLeft ? items.count - 1 - visual : visual
+    }
+
+    /// The middle of place `index`, from the bar's left edge.
+    private func center(of index: Int) -> CGFloat {
+        let visual = direction == .rightToLeft ? items.count - 1 - index : index
+        return slot * (CGFloat(visual) + 0.5)
     }
 
     public var body: some View {
         let selectedIndex = items.firstIndex { $0.value == selected } ?? 0
         // The capsule rides under the finger while it slides, and rests on the chosen place otherwise.
-        let center = dragX.map { min(max($0, slot / 2), width - slot / 2) } ?? slot * (CGFloat(selectedIndex) + 0.5)
+        let center = dragX.map { min(max($0, slot / 2), width - slot / 2) } ?? center(of: selectedIndex)
         let lit = dragX.map(index(at:)) ?? selectedIndex
         HStack(spacing: 0) {
             ForEach(items.indices, id: \.self) { index in
@@ -72,11 +82,15 @@ public struct IconTabBar<Value: Hashable>: View {
                     .help(item.title)
             }
         }
-        .background(alignment: .leading) {
-            if width > 0 {
-                Capsule().fill(theme.palette.selected)
-                    .frame(width: Metrics.tabItemWidth, height: Metrics.tabItemHeight)
-                    .offset(x: center - Metrics.tabItemWidth / 2)
+        .background {
+            // The capsule is placed from the bar's left edge in either direction, as touches are measured.
+            if width > 0, !items.isEmpty {
+                Color.clear.overlay(alignment: .leading) {
+                    Capsule().fill(theme.palette.selected)
+                        .frame(width: Metrics.tabItemWidth, height: Metrics.tabItemHeight)
+                        .offset(x: center - Metrics.tabItemWidth / 2)
+                }
+                .environment(\.layoutDirection, .leftToRight)
             }
         }
         .onGeometryChange(for: CGFloat.self) {

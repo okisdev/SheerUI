@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.14
+
+- `IconTabBar` counts places from the leading edge, so in a right to left layout a tap or a slide lands on the place under the finger and the capsule sits on it; a slide cancelled by the system no longer leaves the capsule where the finger was, and a drag up or down from the bar changes nothing
+- a pushed page's swipe back goes back in the layout's direction, waits for a stack inside the page that has pages of its own, and on iOS 26 reads a row of pages from its leading end, so paging back in a right to left layout pages instead of leaving; its back arrow points back in either direction
+- `pushedPageBar` keeps its middle clear of however many commands the page sends, and draws a `pageBarCenter` too wide for the room left (as at the largest text sizes) smaller instead of over the back button
+- `PageBar` moves its controls under the title when the row cannot hold both, and lets them scroll sideways when even that row is too narrow, so the bar never grows past the screen
+- `CapsuleTabs` and `CapsuleButtonStyle` grow with Dynamic Type instead of clipping larger text
+- `CardGroup`, `CardSection`, `CardLabel`, `CardNote` and `FactLine` take their fill, hairline, radius, insets and inks from `theme`; `FactLine` keeps every line of a value of several lines and, as a labeled content, lets VoiceOver reach each control in a value
+- `EmptyLine` on a phone insets itself outside a card and is as tall as a phone row
+
 ## 0.1.13
 
 - SheerUI builds for iOS 18 and later beside macOS 15; tokens, text roles, `CardsFormStyle`, `CapsuleTabs`, `Figure` and the chart hover take phone values (16 point page inset, 20 point card inset, 26 point card radius, Dynamic Type roles), and a chart reads under a finger as it does under the pointer
