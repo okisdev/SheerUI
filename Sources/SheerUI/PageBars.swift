@@ -41,6 +41,10 @@ extension PageBar where Trailing == EmptyView {
     public init(title: Text, meta: Text? = nil) {
         self.init(title: title, meta: meta) { EmptyView() }
     }
+
+    public init(title: LocalizedStringKey, meta: Text? = nil) {
+        self.init(title: Text(title), meta: meta) { EmptyView() }
+    }
 }
 
 extension View {
@@ -50,7 +54,7 @@ extension View {
         if #available(iOS 26, *) {
             toolbar(.hidden, for: .navigationBar).safeAreaBar(edge: .top, content: bar)
         } else {
-            toolbar(.hidden, for: .navigationBar).safeAreaInset(edge: .top, content: bar)
+            toolbar(.hidden, for: .navigationBar).safeAreaInset(edge: .top) { bar().background(Color.sheet) }
         }
     }
 
@@ -60,7 +64,7 @@ extension View {
         if #available(iOS 26, *) {
             scrollEdgeEffectStyle(.hard, for: .bottom).safeAreaBar(edge: .bottom, content: bar)
         } else {
-            safeAreaInset(edge: .bottom, content: bar)
+            safeAreaInset(edge: .bottom) { bar().background(Color.sheet) }
         }
     }
 
@@ -71,8 +75,12 @@ extension View {
     /// from one to the other. The system's swipe back, which hiding the navigation bar turns off, is kept.
     public func pushedPageBar(title: Text) -> some View { modifier(PushedPageBar(title: title)) }
 
+    public func pushedPageBar(title: LocalizedStringKey) -> some View { pushedPageBar(title: Text(title)) }
+
     /// The page's own name for its pushed bar, for a page whose subject changes while it is open.
     public func pageBarTitle(_ title: Text) -> some View { transformPreference(PageBarItemsKey.self) { $0.title = title } }
+
+    public func pageBarTitle(_ title: LocalizedStringKey) -> some View { pageBarTitle(Text(title)) }
 
     /// A control for the middle of the page's pushed bar, in place of its name, such as the span a page shows.
     public func pageBarCenter<Center: View>(@ViewBuilder _ center: () -> Center) -> some View {
@@ -107,6 +115,7 @@ private struct PushedPageBar: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .toolbar(.hidden, for: .navigationBar)
             .background(SwipeBack())
             .reservingBar(height: Self.height + Self.gap)
@@ -117,8 +126,12 @@ private struct PushedPageBar: ViewModifier {
                         .labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.circle(size: Self.button))
                         .frame(height: Self.height)
                         .padding(.trailing, Metrics.pageInset)
+                        .environment(\.onFloatingBar, true)
                 }
             }
+            // What the page handed up is drawn here; nothing above sees it as its own.
+            .transformPreference(PageBarItemsKey.self) { $0 = PageBarItems() }
+            .transformPreference(PageCommandsKey.self) { $0 = nil }
     }
 
     private func bar(_ items: PageBarItems) -> some View {
@@ -133,6 +146,7 @@ private struct PushedPageBar: ViewModifier {
                 }
             }
             .buttonStyle(.circle(size: Self.button))
+            .environment(\.onFloatingBar, true)
             Spacer(minLength: 0)
         }
         .overlay {
@@ -148,6 +162,9 @@ private struct PushedPageBar: ViewModifier {
         }
         .padding(.horizontal, Metrics.pageInset)
         .frame(height: Self.height)
+        .background {
+            if #unavailable(iOS 26) { Color.sheet.ignoresSafeArea(edges: .top) }
+        }
     }
 }
 
@@ -190,7 +207,9 @@ private final class PopGate: NSObject, UIGestureRecognizerDelegate {
     func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
         var responder: UIResponder? = gesture.view
         while let next = responder, !(next is UINavigationController) { responder = next.next }
-        guard let navigation = responder as? UINavigationController, navigation.viewControllers.count > 1 else { return false }
+        guard let navigation = responder as? UINavigationController, navigation.viewControllers.count > 1, navigation.transitionCoordinator == nil,
+            navigation.topViewController?.navigationItem.hidesBackButton != true
+        else { return false }
         // A swipe from inside the page goes back only where nothing under the finger can still scroll back sideways, as when
         // paging back to the page before in a row of pages.
         guard gesture !== navigation.interactivePopGestureRecognizer, let view = gesture.view else { return true }

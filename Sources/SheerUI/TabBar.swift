@@ -14,12 +14,18 @@ public struct IconTabBar<Value: Hashable>: View {
             self.title = title
             self.systemImage = systemImage
         }
+
+        public init(_ value: Value, title: LocalizedStringKey, systemImage: String) {
+            self.init(value, title: Text(title), systemImage: systemImage)
+        }
     }
 
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var width: CGFloat = 0
-    @State private var dragX: CGFloat?
+    /// Where a slide's finger is, cleared by the system when the slide ends or is cancelled, so the capsule never stays
+    /// where an interrupted slide left it.
+    @GestureState(resetTransaction: Transaction(animation: .spring(duration: 0.25, bounce: 0))) private var dragX: CGFloat?
     private let items: [Item]
     @Binding private var selected: Value
     private let reselect: ((Value) -> Void)?
@@ -34,7 +40,6 @@ public struct IconTabBar<Value: Hashable>: View {
     private func select(_ value: Value) {
         withAnimation(reduceMotion ? nil : .spring(duration: 0.25, bounce: 0)) {
             selected = value
-            dragX = nil
         }
     }
 
@@ -83,19 +88,25 @@ public struct IconTabBar<Value: Hashable>: View {
         // sends the selection back to where the slide began.
         .gesture(
             DragGesture(minimumDistance: 0)
-                .onChanged { drag in
-                    guard slot > 0, dragX != nil || abs(drag.translation.width) > Metrics.space4 else { return }
-                    dragX = drag.location.x
+                .updating($dragX) { drag, x, _ in
+                    guard slot > 0, x != nil || abs(drag.translation.width) > Metrics.space4 else { return }
+                    x = drag.location.x
                 }
                 .onEnded { drag in
                     guard slot > 0 else { return }
                     let under = index(at: drag.location.x)
-                    // A release lands on the place under the finger; a quick throw carries on to the next place in its direction,
+                    let slid = abs(drag.translation.width) > Metrics.space4
+                    if !slid {
+                        // A finger that barely moved is a tap; one that went up or down instead of along the bar did not mean
+                        // the bar and changes nothing.
+                        guard abs(drag.translation.height) <= Metrics.space8 * 2 else { return }
+                        if items[under].value == selected { reselect?(selected) } else { select(items[under].value) }
+                        return
+                    }
+                    // A slide lands on the place under the finger or, thrown, carries on to the next place in its direction,
                     // never further, so a fast slide that stops on a place stays there.
                     let ahead = index(at: drag.location.x + drag.velocity.width * Metrics.tabThrowLookahead)
-                    let target = min(under + 1, max(under - 1, ahead))
-                    if dragX == nil, items[under].value == selected { reselect?(selected) }
-                    select(items[dragX == nil ? under : target].value)
+                    select(items[min(under + 1, max(under - 1, ahead))].value)
                 }
         )
         .padding(.horizontal, Metrics.space16)

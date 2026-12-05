@@ -15,8 +15,8 @@ public struct CardGroup<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             if dividers {
                 Group(subviews: content) { rows in
-                    ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                        if index > 0 { Rectangle().fill(.hairline).frame(height: 1) }
+                    ForEach(rows) { row in
+                        if row.id != rows.first?.id { Rectangle().fill(.hairline).frame(height: 1) }
                         row
                     }
                 }
@@ -52,6 +52,10 @@ public struct CardSection<Accessory: View, Content: View>: View {
         self.title = title
         self.accessory = accessory()
         self.content = content()
+    }
+
+    public init(_ title: LocalizedStringKey, @ViewBuilder accessory: () -> Accessory, @ViewBuilder content: () -> Content) {
+        self.init(Text(title), accessory: accessory, content: content)
     }
 
     public var body: some View {

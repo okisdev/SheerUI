@@ -5,12 +5,12 @@
 - SheerUI builds for iOS 18 and later beside macOS 15; tokens, text roles, `CardsFormStyle`, `CapsuleTabs`, `Figure` and the chart hover take phone values (16 point page inset, 20 point card inset, 26 point card radius, Dynamic Type roles), and a chart reads under a finger as it does under the pointer
 - `IconTabBar` puts a phone's places along the bottom as glyphs on the page's own ground: the capsule follows the finger, a release lands on the place under it, a quick throw carries on to the next one, and `reselect:` hears a tap on the place already shown so the app can return it to its first page
 - `PageBar` and `pageBar(_:)` give the first page of a phone stack its own bar (title, controls, one meta line) in place of the navigation bar, which folds controls into an overflow menu; the meta line keeps its room when empty, so every such page starts its content at the same height
-- `pushedPageBar(title:)` draws a pushed page's bar (back, title or `pageBarCenter(_:)`, and the page's `pageCommands(_:)` as round glyphs whose whole circle answers a tap), so a swipe back moves each bar with its page; the system's swipe back is kept, and a swipe right on the first of a row of pages goes back while one on a later page pages back
-- `pageBarTitle(_:)` names a pushed page whose subject changes while it is open, and `bottomBar(_:)` pins an action bar under the content with the system's firm edge
-- `CardGroup`, `CardSection`, `CardLabel`, `CardNote` and `FactLine` build a page of grouped cards: rows on the group fill parted by hairlines, a quiet name over each card with an optional action, a note under it, and facts whose long values move under their names rather than being cut
+- `pushedPageBar(title:)` draws a pushed page's bar (back, title or `pageBarCenter(_:)`, and the page's `pageCommands(_:)` as round glyphs whose whole circle answers a tap), so a swipe back moves each bar with its page; the system's swipe back is kept, and on iOS 26 a swipe right inside the first of a row of pages goes back while one on a later page pages back
+- `pageBarTitle(_:)` names a pushed page whose subject changes while it is open, and `bottomBar(_:)` pins an action bar under the content, with the system's firm edge on iOS 26 and the page's ground before it
+- `CardGroup`, `CardSection`, `CardLabel`, `CardNote` and `FactLine` build a page of grouped cards: rows on the group fill parted by hairlines, a quiet name over each card with an optional action, a note under it, and facts whose values too long for one line move under their names rather than being cut
 - `ColorPad` picks any color on a saturation and brightness square over a hue strip with a preview of the result, and `Color.isClose(to:in:within:)` tells when two colors would read as one
-- `SettingsNotice` is now `Notice` and takes a tint for its tone; rename calls to it
-- `EmptyLine` on a phone is one row tall inside a card
+- `SettingsNotice` is now `Notice`, with an overload that takes no action; rename calls to it
+- `EmptyLine` on a phone stands where a card's rows would be, inset by the card around it
 
 ## 0.1.12
 
