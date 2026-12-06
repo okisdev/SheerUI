@@ -88,7 +88,7 @@ extension View {
     /// scrolls under it with the system's soft edge.
     @ViewBuilder public func pageBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
         if #available(iOS 26, *) {
-            toolbar(.hidden, for: .navigationBar).safeAreaBar(edge: .top, content: bar)
+            toolbar(.hidden, for: .navigationBar).scrollEdgeEffectStyle(.soft, for: .top).safeAreaBar(edge: .top, content: bar)
         } else {
             toolbar(.hidden, for: .navigationBar).safeAreaInset(edge: .top) { bar().background(Color.sheet) }
         }
@@ -235,7 +235,9 @@ extension View {
     /// over it.
     @ViewBuilder fileprivate func reservingBar(height: CGFloat) -> some View {
         if #available(iOS 26, *) {
-            safeAreaBar(edge: .top) { Color.clear.frame(height: height) }
+            // The system sizes the edge effect from what the bar draws and passes over a clear color, so the room is filled with an
+            // invisible one to soften content under the whole bar.
+            scrollEdgeEffectStyle(.soft, for: .top).safeAreaBar(edge: .top) { Color.black.opacity(0.001).frame(height: height) }
         } else {
             safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: height) }
         }

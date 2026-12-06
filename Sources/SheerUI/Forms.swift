@@ -24,6 +24,13 @@ extension EnvironmentValues {
 }
 
 private struct CardsFormBody: View {
+    /// Room between the bar above and the first group, which may have no title of its own to space it.
+    #if os(macOS)
+    static let topInset = Metrics.space8
+    #else
+    static let topInset = Metrics.space16
+    #endif
+
     @Environment(\.theme) var theme
     let content: FormStyleConfiguration.Content
     @Environment(\.cardsFormEmbedded) private var embedded
@@ -38,9 +45,7 @@ private struct CardsFormBody: View {
             ScrollView {
                 sections
                     .padding(.horizontal, theme.density.length(Metrics.pageInset))
-                    #if os(macOS)
-                .padding(.top, theme.density.length(Metrics.space8))
-                    #endif
+                    .padding(.top, theme.density.length(Self.topInset))
                     .padding(.bottom, theme.density.length(Metrics.space24))
             }
             .scrollEdgesUnderBars()
@@ -250,6 +255,42 @@ private struct SettingsSection: View {
                     #endif
                     .foregroundStyle(theme.palette.secondaryInk)
             }
+        }
+    }
+}
+
+/// A form row's name with a line under it saying what the setting does, so related settings can share a card and each keeps its
+/// explanation. It takes the form's label style, so its icon sits in the same column as the other rows'.
+public struct DetailLabel: View {
+    @Environment(\.theme) private var theme
+    let title: Text
+    let detail: Text
+    let systemImage: String
+
+    public init(_ title: Text, detail: Text, systemImage: String) {
+        self.title = title
+        self.detail = detail
+        self.systemImage = systemImage
+    }
+
+    public init(_ title: LocalizedStringKey, detail: LocalizedStringKey, systemImage: String) {
+        self.init(Text(title), detail: Text(detail), systemImage: systemImage)
+    }
+
+    public var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: theme.density.length(Metrics.space2)) {
+                title
+                detail
+                    .textRole(.caption)
+                    .foregroundStyle(theme.palette.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            #if os(iOS)
+            .padding(.vertical, theme.density.length(Metrics.space4))
+            #endif
+        } icon: {
+            Image(systemName: systemImage)
         }
     }
 }

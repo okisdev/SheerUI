@@ -1,5 +1,6 @@
 #if os(iOS)
 import SwiftUI
+import UIKit
 
 /// A phone's places as glyphs along the bottom of the screen, on the page's own ground: the chosen one sits on a filled capsule,
 /// the rest are in secondary ink, with no band, label or glass, because the content is the brightest thing on screen.
@@ -30,6 +31,8 @@ public struct IconTabBar<Value: Hashable>: View {
     /// Whether the touch under way has travelled along the bar, set as it moves and cleared when the next touch begins, so a
     /// finger that slides away and comes back is still a slide when it lifts.
     @State private var wandered = false
+    /// The keyboard covers the foot of the screen, where the bar sits, so the bar steps away while it is up rather than ride on it.
+    @State private var keyboardShown = false
     private let items: [Item]
     @Binding private var selected: Value
     private let reselect: ((Value) -> Void)?
@@ -148,6 +151,11 @@ public struct IconTabBar<Value: Hashable>: View {
                 .allowsHitTesting(false)
         }
         .sensoryFeedback(.selection, trigger: lit)
+        .opacity(keyboardShown ? 0 : 1)
+        .allowsHitTesting(!keyboardShown)
+        .accessibilityHidden(keyboardShown)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardShown = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardShown = false }
     }
 }
 #endif

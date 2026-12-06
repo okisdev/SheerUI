@@ -1,5 +1,6 @@
-#if os(macOS)
 import SwiftUI
+
+#if os(macOS)
 
 extension View {
     func menuRowsAcceptKeys(_ enabled: Bool) -> some View {
@@ -106,8 +107,10 @@ struct MenuCapsuleLabel: View {
         .onHover { hovering = $0 }
     }
 }
+#endif
 
-/// A choice among a few values, shown as a capsule naming the chosen one; its menu lists them all with the chosen one selected.
+/// A choice among a few values, shown as the chosen one; its menu lists them all with the chosen one selected. On the Mac it is a
+/// capsule; on a phone it is the value in secondary ink beside the row's label, as a settings row shows it.
 public struct MenuPicker<Value: Hashable>: View {
     let title: Text
     let options: [(value: Value, title: Text)]
@@ -123,13 +126,36 @@ public struct MenuPicker<Value: Hashable>: View {
         self.init(Text(title), options: options.map { ($0.value, Text($0.title)) }, selection: selection)
     }
 
+    private var current: Text { options.first { $0.value == selection }?.title ?? Text(verbatim: "") }
+
     public var body: some View {
-        MenuCapsule(options.first { $0.value == selection }?.title ?? Text(verbatim: "")) {
+        #if os(macOS)
+        MenuCapsule(current) {
             ForEach(options.indices, id: \.self) { index in
                 MenuItem(options[index].title, selected: options[index].value == selection) { selection = options[index].value }
             }
         }
         .accessibilityLabel(title)
+        #else
+        Menu {
+            Picker(selection: $selection) {
+                ForEach(options.indices, id: \.self) { index in
+                    options[index].title.tag(options[index].value)
+                }
+            } label: {
+                title
+            }
+            .pickerStyle(.inline)
+        } label: {
+            HStack(spacing: Metrics.space4) {
+                current.lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold)).accessibilityHidden(true)
+            }
+            .foregroundStyle(.secondary)
+            .contentShape(.rect)
+        }
+        .accessibilityLabel(title)
+        .accessibilityValue(current)
+        #endif
     }
 }
-#endif

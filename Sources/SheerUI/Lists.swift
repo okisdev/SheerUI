@@ -278,6 +278,10 @@ public struct ListGroup<Trailing: View, Content: View>: View {
                 }
                 .font(theme.type.sectionFont)
                 .frame(height: length(Metrics.rowControl))
+                #if os(iOS)
+                // On a phone a group's name starts where its rows' content starts, as a card's name does.
+                .padding(.horizontal, theme.groups == .card ? length(Metrics.cardInset) : 0)
+                #endif
                 .accessibilityAddTraits(.isHeader)
             }
             VStack(spacing: 0) {
