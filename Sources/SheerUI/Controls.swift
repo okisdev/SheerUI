@@ -118,7 +118,8 @@ extension ButtonStyle where Self == CapsuleButtonStyle {
     public static var inkCapsule: CapsuleButtonStyle { CapsuleButtonStyle(weight: .ink) }
 }
 
-/// The page's search: a capsule field that Command F focuses and Escape clears.
+/// The page's search: a capsule field that Command F focuses and Escape clears. On a phone it spans the width it is given at a
+/// touch height, for a page whose own bar replaces the navigation bar and so cannot show the system's search.
 public struct CapsuleSearchField: View {
     @Environment(\.theme) private var theme
     let prompt: Text
@@ -156,6 +157,11 @@ public struct CapsuleSearchField: View {
             .onExitCommand {
                 text = ""; focused = false
             }
+                #else
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .submitLabel(.search)
+            .accessibilityAddTraits(.isSearchField)
                 #endif
             if !text.isEmpty {
                 Button(String(localized: "Clear Search", bundle: .module), systemImage: "xmark.circle.fill") { text = "" }
@@ -163,12 +169,20 @@ public struct CapsuleSearchField: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(theme.palette.tertiaryInk)
                     .help(String(localized: "Clear Search", bundle: .module))
+                    #if os(iOS)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
+                    #endif
             }
         }
         .padding(.horizontal, theme.density.length(Metrics.space12))
         .textRole(.body)
         .foregroundStyle(theme.palette.ink)
+        #if os(iOS)
+        .frame(maxWidth: width ?? .infinity, minHeight: 44)
+        #else
         .frame(width: width ?? theme.density.length(Metrics.searchWidth), height: theme.density.length(Metrics.control))
+        #endif
         .controlGround(focused ? theme.palette.selected : theme.palette.control, in: .capsule, interactive: false, emphasized: focused)
         .background {
             Button(String(localized: "Find", bundle: .module)) { focused = true }
@@ -203,6 +217,12 @@ public struct CapsuleTabs<Value: Hashable>: View {
     /// where text does not scale.
     @ScaledMetric(relativeTo: .body) private var scaledHundred: CGFloat = 100
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(iOS)
+    /// Each tab's span along the row, so a finger sliding across the row lands on the tab under it.
+    @State private var spans: [Int: ClosedRange<CGFloat>] = [:]
+    /// The tab under a finger sliding along the row, which shows as chosen until the finger lifts and chooses it.
+    @GestureState private var sliding: Int?
+    #endif
 
     public init(
         _ label: LocalizedStringKey, options: [(value: Value, title: LocalizedStringKey)], selection: Binding<Value>, size: CGFloat = Metrics.control
@@ -252,37 +272,87 @@ public struct CapsuleTabs<Value: Hashable>: View {
     }
 
     private var tabs: some View {
-        HStack(spacing: theme.density.length(Metrics.space2)) {
-            ForEach(options, id: \.value) { option in
+        #if os(iOS)
+        let lit = sliding ?? options.firstIndex { $0.value == selection }
+        #endif
+        return HStack(spacing: theme.density.length(Metrics.space2)) {
+            ForEach(Array(options.enumerated()), id: \.element.value) { index, option in
+                #if os(iOS)
+                // A phone slides its finger along the row as along the tab bar, so the tabs take one gesture for taps and slides
+                // instead of a button each, which would fire under a slide that ends near it.
+                tabLabel(option, chosen: index == lit)
+                    .modifier(RowSurface(selected: index == lit, radius: height / 2, namespace: namespace))
+                    .onGeometryChange(for: ClosedRange<CGFloat>.self) {
+                        let frame = $0.frame(in: .named(Self.row))
+                        return frame.minX...frame.maxX
+                    } action: {
+                        spans[index] = $0
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(option.value == selection ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction { selection = option.value }
+                #else
                 let chosen = option.value == selection
                 Button {
                     selection = option.value
                 } label: {
-                    HStack(spacing: theme.density.length(Metrics.space4)) {
-                        option.title
-                        if let count = option.count {
-                            Text(count, format: .number)
-                                .monospacedDigit()
-                                .foregroundStyle(RowSecondaryInk(resting: theme.palette.tertiaryInk))
-                        }
-                    }
-                    .font(theme.type.font(.body, standardWeight: .medium))
-                    .foregroundStyle(RowSecondaryInk(resting: chosen ? theme.palette.ink : nil))
-                    .padding(.horizontal, theme.density.length(Self.tabPadding) * max(1, scaledHundred / 100))
-                    .frame(height: height - 2 * theme.density.length(Metrics.space2))
-                    .contentShape(.capsule)
+                    tabLabel(option, chosen: chosen)
                 }
                 .buttonStyle(.plain)
                 .modifier(RowSurface(selected: chosen, radius: height / 2, namespace: namespace))
                 .accessibilityAddTraits(chosen ? .isSelected : [])
+                #endif
             }
         }
+        #if os(iOS)
+        .coordinateSpace(.named(Self.row))
+        .contentShape(.capsule)
+        .gesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.row))
+                .updating($sliding) { drag, under, _ in under = tab(at: drag.location.x) }
+                .onEnded { drag in
+                    guard let index = tab(at: drag.location.x) else { return }
+                    selection = options[index].value
+                }
+        )
+        .sensoryFeedback(.selection, trigger: lit)
+        .animation(theme.motion.tabSlide(reduceMotion: reduceMotion), value: lit)
+        #endif
         .animation(theme.motion.tabSlide(reduceMotion: reduceMotion), value: selection)
         .padding(theme.density.length(Metrics.space2))
         .frame(height: height)
         .controlGround(theme.palette.control, in: .capsule, interactive: false)
         .fixedSize()
     }
+
+    private func tabLabel(_ option: (value: Value, title: Text, count: Int?), chosen: Bool) -> some View {
+        HStack(spacing: theme.density.length(Metrics.space4)) {
+            option.title
+            if let count = option.count {
+                Text(count, format: .number)
+                    .monospacedDigit()
+                    .foregroundStyle(RowSecondaryInk(resting: theme.palette.tertiaryInk))
+            }
+        }
+        .font(theme.type.font(.body, standardWeight: .medium))
+        .foregroundStyle(RowSecondaryInk(resting: chosen ? theme.palette.ink : nil))
+        .padding(.horizontal, theme.density.length(Self.tabPadding) * max(1, scaledHundred / 100))
+        .frame(height: height - 2 * theme.density.length(Metrics.space2))
+        .contentShape(.capsule)
+    }
+
+    #if os(iOS)
+    private static var row: String { "CapsuleTabs.row" }
+
+    /// The tab under `x`, or the nearest one when the finger has slid past either end of the row.
+    private func tab(at x: CGFloat) -> Int? {
+        spans.min { distance($0.value, x) < distance($1.value, x) }?.key
+    }
+
+    private func distance(_ span: ClosedRange<CGFloat>, _ x: CGFloat) -> CGFloat {
+        span.contains(x) ? 0 : min(abs(span.lowerBound - x), abs(span.upperBound - x))
+    }
+    #endif
 }
 
 /// The page's one finishing move, floating at the foot of the sheet beside the figure it acts on.

@@ -29,7 +29,7 @@ Then depend on the `SheerUI` product. SheerUI requires macOS 15 or iOS 18 or lat
 | Page summaries and commands | `FlowSummary`, `ActionBar`, `ActionBarButton`, `KeyHint`, `KeyCaps` |
 | Menus and pop ups | `PopUpMenu`, `PopUpPanel`, `MenuItem`, `MenuNote` for a wrapping caption, `MenuDivider`, `CircleMenu`, `MenuCapsule`, `MenuPicker`, `MonthCalendar`, `popUpPlacement(edge:alignment:)` |
 | Questions | `ConfirmCard`, `.confirmCard(isPresented:title:message:actions:)` |
-| Forms and sheets | `CardsFormStyle` (`.formStyle(.cards)`), `FormSheet`, `FieldRow`, `CodeField`, `CodeFieldRow`, `InfoRow`, `KeyValueTable`, `Notice`, `SettingsSliderRow`, `ViewerSheet`, `FloatingPanel` |
+| Forms and sheets | `CardsFormStyle` (`.formStyle(.cards)`), `DetailLabel`, `FormSheet`, `FieldRow`, `CodeField`, `CodeFieldRow`, `InfoRow`, `KeyValueTable`, `Notice`, `SettingsSliderRow`, `ViewerSheet`, `FloatingPanel` |
 | States | `EmptyState`, `LoadingState`, `PlaceholderRows`, `FormPlaceholder`, `DotMatrix`, `StepRow`, `ProgressLine`, `Toasts`, `Clipboard` |
 | Charts | `ChartFrame`, `ChartReading`, `ChartFact`, `SampleChart`, `ChartSeries`, `ChartPalette`, `ChartReference`, `ChartMarker`, `chartHoverScope()`, `chartBrushScope(onSelect:)`, `chartHighlightedSlot(_:)`, `TimeRangeControl`, `TimeAxis`, `TimelineLane`, `TimelineLaneGroup`, `StateStrip`, `SwimlaneTimeline`, `DotTimeline`, `HorizonRows`, `Sparkbar`, `WeekHeatmap`, `ActivityCalendar`, `Raincloud`, `Scatter`, `DivergingBars` |
 | Data | `Figures`, `Figure`, `Meter`, `ShareBar`, `RankedBars`, `CapacityBar`, `CapacityLegend`, `Waffle`, `DonutChart` |

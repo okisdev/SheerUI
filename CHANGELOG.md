@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.15
+
+- `DetailLabel` names a form row with a line under it saying what the setting does, so related settings can share a card and each keeps its explanation; it takes the form's label style, so its icon sits in the other rows' column
+- `MenuPicker` works on a phone: the chosen value in secondary ink with an up and down chevron beside the row's label, opening the system menu with the chosen one checked
+- `CapsuleTabs` on a phone takes a slide as `IconTabBar` does: the capsule follows the finger along the row, a release chooses the tab under it, each tab passed ticks, and a tap still chooses; the Mac keeps a button per tab
+- `CapsuleSearchField` on a phone spans the width it is given at a touch height, with a search return key, no capitalization or correction, the search field trait, and a clear button the size of a touch
+- `IconTabBar` steps away while the keyboard is up instead of riding on it
+- a pushed page's bar blurs the content under the whole bar, its title row included, with the system's soft edge, and the first page's bar uses the soft edge too, so content scrolling up fades out under either bar without a line
+- `CardsFormStyle` on a phone leaves room between the bar and its first group, which may have no title of its own to space it
+- a `ListGroup`'s name on a phone starts where its rows' content starts, as a card's name does
+
 ## 0.1.14
 
 - `IconTabBar` counts places from the leading edge, so in a right to left layout a tap or a slide lands on the place under the finger and the capsule sits on it; a slide that wanders away and comes back is still a slide rather than a tap on the place shown, a drag mostly up or down from the bar changes nothing, and the capsule returns without motion when Reduce Motion is on
